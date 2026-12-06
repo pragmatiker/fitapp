@@ -1,0 +1,62 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+FitApp is a single-user app for fat loss and muscle gain with calisthenics / CrossFit training. A FastAPI backend (`backend/`) serves a JSON API under `/api` and also serves the PWA (`frontend/`) at `/` from the same origin. Data comes from Garmin Connect (steps, calories, weight), manual strength-workout logging, and food logging by barcode, label photo or typed meal.
+
+The UI text is German (`lang="de"`, `de-DE` number formatting). Code, comments and API field names are English. Keep it that way.
+
+## Commands
+
+All backend commands run from `backend/`.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env                      # OPENAI_API_KEY, GARMIN_PERSONAL_API_KEY
+
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000   # app at /, Swagger at /docs
+
+pytest                                    # all tests
+pytest tests/test_db.py::test_search      # one test
+```
+
+There is no linter, formatter or type-checker config, and the frontend has no build step or package.json.
+
+`garmin_personal_api` is not on PyPI and is commented out in `requirements.txt`; it must be installed separately (`pip install -e /path/to/garmin_personal_api`). The app and the tests run without it: `garmin.py` catches the ImportError and Garmin data is simply absent.
+
+Environment variables: `FITAPP_DB` (SQLite path, or `:memory:`; default `backend/data/fitapp.db`), `FITAPP_AI_MODEL` (default `gpt-4o-mini`), `FITAPP_FRONTEND` (frontend directory override), `LOG_LEVEL`.
+
+## Backend architecture
+
+Layering is `routers/` → `crud.py` → `models.py`, with three external-service modules on the side.
+
+- **`models.py`** holds every SQLModel table plus its `*Create` / `*Read` / `*Update` API schemas. Tables: `food_item`, `food_log`, `workout`, `workout_exercise`, `garmin_daily`. There are no migrations; `init_db()` only runs `create_all`, so a column change on an existing table needs a manual migration or a fresh DB file.
+- **`crud.py`** holds all persistence and business logic. Every function takes an open `Session` and commits itself. It raises `crud.NotFound` or `ValueError`; routers wrap calls in `with http_errors():` (`routers/deps.py`), which maps them to 404 and 422. Routers stay thin and should not query the DB directly.
+- **`db.py`** creates the engine at import time from `FITAPP_DB`. Tests therefore set `os.environ["FITAPP_DB"] = ":memory:"` before importing anything from `app`. New test modules must do the same, or they will write to the real DB file.
+- **`garmin.py`** wraps the Garmin Personal API client. `get_api()` is `lru_cache`d (one login per process) and returns `None` when the package or key is missing; every fetch function degrades to empty results instead of raising. `fetch_activities` and `fetch_profile` use endpoints that are not yet verified against the Personal API.
+- **`garmin_cache.py`** is the only path that writes `garmin_daily`. `load_days(session, fetch_day, days)` serves days from SQLite and refetches only days that are not "final" (fetched less than `FINAL_AFTER_DAYS` = 2 days after the day itself), so normally just today and yesterday. Failed fetches are not cached. `fetch_day=None` means "serve cache only". The dashboard router calls it before every summary/trends read. Activities are not cached: `/api/summary` calls `garmin.fetch_activities` live on each request.
+- **`nutrition.py`** has the two AI calls (OpenAI structured output): `estimate_meal(text)` and `read_label(image)`. Both return `None` on any failure and the routers turn that into 502.
+- **`openfoodfacts.py`** does barcode lookup and returns a dict in `FoodItemCreate` shape, or `None`.
+
+### Rules the data model depends on
+
+- Barcodes are normalized to digits only (`crud.normalize_barcode`) on every write and lookup. `food_item.barcode` is unique, and `upsert_food` updates the existing row for a known barcode.
+- Barcode resolution order (`GET /api/foods/barcode/{code}`): own catalog, then Open Food Facts (result saved into the catalog), otherwise `found: false`, which tells the frontend to ask for a label photo.
+- AI results are never saved by the endpoint that produces them. `/foods/label` and `/food-log/estimate` return values for the user to check; the frontend then posts the confirmed values to `/foods` or `/food-log`.
+- `food_log` rows copy their macros at log time, so editing or deleting a catalog item never changes history (`food_item_id` becomes NULL on delete).
+- Workout kcal is either manual (`kcal_is_manual`) or estimated as MET × body weight × hours from the `MET_VALUES` table in `crud.py`. Body weight falls back to the latest cached Garmin weight, and creation fails with `ValueError` (422) if neither exists.
+- Daily balance = intake − Garmin total − logged strength kcal, and is `None` unless there is both intake and a Garmin total for that day. A strength session that was also recorded on the watch is counted twice; this is a known, documented limitation in `crud.day_summaries`.
+
+## Frontend
+
+Plain HTML/CSS/JS in `frontend/`, one `app.js` module, Chart.js from a CDN. All calls go through the `api()` / `post()` helpers to `/api/...`.
+
+- Barcode scanning uses the native `BarcodeDetector` where available and falls back to ZXing (needed on iPhone). The camera only works over HTTPS or on localhost; see the README for the Tailscale / tunnel options when testing on a phone.
+- `sw.js` caches the app shell (network first, cache as offline fallback) and never touches `/api/` or non-GET requests. When adding a shell file, add it to `SHELL`, and bump `CACHE` (`fitapp-v1`) when the cached shell must be invalidated.
+
+## Tests
+
+`backend/tests/test_db.py` covers `crud` and `garmin_cache` against in-memory SQLite, with a fixture that drops and recreates all tables per test. There are no tests for the routers, `garmin.py`, `nutrition.py` or `openfoodfacts.py`; those were only exercised with mocked responses.

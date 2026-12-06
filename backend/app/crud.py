@@ -1,0 +1,209 @@
+"""Persistence helpers used by the API routers. All functions take an open Session and commit."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+
+from sqlmodel import Session, col, func, or_, select
+
+from .models import (
+    DaySummary,
+    FoodItem,
+    FoodItemCreate,
+    FoodItemUpdate,
+    FoodLog,
+    FoodLogCreate,
+    FoodLogFromBarcode,
+    GarminDaily,
+    Intensity,
+    LogSource,
+    Workout,
+    WorkoutCreate,
+    WorkoutExercise,
+    WorkoutType,
+    utcnow,
+)
+
+
+class NotFound(LookupError):
+    """Raised when a referenced row doesn't exist. Routers can map it to HTTP 404."""
+
+
+# --------------------------------------------------------------------------- food catalog
+def normalize_barcode(barcode: str) -> str:
+    return "".join(ch for ch in barcode if ch.isdigit()) or barcode.strip()
+
+
+def get_food_by_barcode(session: Session, barcode: str) -> FoodItem | None:
+    return session.exec(select(FoodItem).where(FoodItem.barcode == normalize_barcode(barcode))).first()
+
+
+def upsert_food(session: Session, data: FoodItemCreate) -> FoodItem:
+    """Insert a catalog item, or update the existing one with the same barcode."""
+    values = data.model_dump()
+    values["barcode"] = normalize_barcode(values["barcode"])
+    item = get_food_by_barcode(session, values["barcode"])
+    if item is None:
+        item = FoodItem(**values)
+    else:
+        item.sqlmodel_update(values)
+        item.updated_at = utcnow()
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return item
+
+
+def update_food(session: Session, food_id: int, data: FoodItemUpdate) -> FoodItem:
+    item = session.get(FoodItem, food_id)
+    if item is None:
+        raise NotFound(f"food item {food_id}")
+    item.sqlmodel_update(data.model_dump(exclude_unset=True))
+    item.updated_at = utcnow()
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return item
+
+
+def search_foods(session: Session, q: str = "", limit: int = 50) -> list[FoodItem]:
+    stmt = select(FoodItem).order_by(FoodItem.name).limit(limit)
+    if q.strip():
+        like = f"%{q.strip()}%"
+        stmt = stmt.where(or_(col(FoodItem.name).ilike(like), col(FoodItem.brand).ilike(like),
+                              col(FoodItem.barcode).like(like)))
+    return list(session.exec(stmt))
+
+
+def delete_food(session: Session, food_id: int) -> None:
+    item = session.get(FoodItem, food_id)
+    if item is None:
+        raise NotFound(f"food item {food_id}")
+    session.delete(item)  # existing log entries keep their macros, food_item_id becomes NULL
+    session.commit()
+
+
+# --------------------------------------------------------------------------- food log
+def log_food(session: Session, data: FoodLogCreate) -> FoodLog:
+    entry = FoodLog(**data.model_dump())
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return entry
+
+
+def log_food_from_barcode(session: Session, data: FoodLogFromBarcode) -> FoodLog:
+    item = get_food_by_barcode(session, data.barcode)
+    if item is None:
+        raise NotFound(f"barcode {data.barcode}")
+    f = data.grams / 100.0
+    entry = FoodLog(
+        day=data.day, eaten_at=data.eaten_at, meal=data.meal, note=data.note,
+        name=item.name if not item.brand else f"{item.name} ({item.brand})",
+        grams=data.grams, food_item_id=item.id, source=LogSource.catalog,
+        kcal=round(item.kcal_100g * f), protein_g=round(item.protein_100g * f, 1),
+        carbs_g=round(item.carbs_100g * f, 1), fat_g=round(item.fat_100g * f, 1),
+    )
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return entry
+
+
+def food_log_for_day(session: Session, day: date) -> list[FoodLog]:
+    return list(session.exec(select(FoodLog).where(FoodLog.day == day).order_by(FoodLog.eaten_at, FoodLog.id)))
+
+
+def delete_food_log(session: Session, entry_id: int) -> None:
+    entry = session.get(FoodLog, entry_id)
+    if entry is None:
+        raise NotFound(f"food log {entry_id}")
+    session.delete(entry)
+    session.commit()
+
+
+# --------------------------------------------------------------------------- workouts
+# MET values (Compendium of Physical Activities, 2024). Rough guides, not lab numbers.
+MET_VALUES: dict[WorkoutType, dict[Intensity, float]] = {
+    WorkoutType.calisthenics: {Intensity.light: 2.8, Intensity.moderate: 3.8, Intensity.vigorous: 8.0},
+    WorkoutType.crossfit: {Intensity.light: 5.0, Intensity.moderate: 6.0, Intensity.vigorous: 8.0},
+    WorkoutType.weights: {Intensity.light: 3.5, Intensity.moderate: 5.0, Intensity.vigorous: 6.0},
+    WorkoutType.mobility: {Intensity.light: 2.3, Intensity.moderate: 2.5, Intensity.vigorous: 3.0},
+}
+
+
+def estimate_workout_kcal(workout_type: WorkoutType, intensity: Intensity, duration_min: float,
+                          body_weight_kg: float) -> float:
+    """kcal ~ MET x body weight (kg) x hours."""
+    return round(MET_VALUES[WorkoutType(workout_type)][Intensity(intensity)] * body_weight_kg * duration_min / 60)
+
+
+def latest_weight(session: Session) -> float | None:
+    return session.exec(
+        select(GarminDaily.weight_kg).where(col(GarminDaily.weight_kg).is_not(None)).order_by(col(GarminDaily.day).desc())
+    ).first()
+
+
+def create_workout(session: Session, data: WorkoutCreate) -> Workout:
+    """Save a workout. Without kcal, estimates it from MET; body weight falls back to the last Garmin weight."""
+    values = data.model_dump(exclude={"exercises", "kcal"})
+    kcal, manual = data.kcal, data.kcal is not None
+    if kcal is None:
+        bw = data.body_weight_kg or latest_weight(session)
+        if not bw:
+            raise ValueError("body_weight_kg is needed to estimate calories (no Garmin weight cached yet)")
+        values["body_weight_kg"] = bw
+        kcal = estimate_workout_kcal(data.workout_type, data.intensity, data.duration_min, bw)
+    workout = Workout(**values, kcal=kcal, kcal_is_manual=manual)
+    workout.exercises = [WorkoutExercise(**ex.model_dump(), position=i) for i, ex in enumerate(data.exercises)]
+    session.add(workout)
+    session.commit()
+    session.refresh(workout)
+    return workout
+
+
+def list_workouts(session: Session, start: date, end: date) -> list[Workout]:
+    return list(session.exec(
+        select(Workout).where(Workout.day >= start, Workout.day <= end)
+        .order_by(col(Workout.day).desc(), col(Workout.id).desc())))
+
+
+def delete_workout(session: Session, workout_id: int) -> None:
+    workout = session.get(Workout, workout_id)
+    if workout is None:
+        raise NotFound(f"workout {workout_id}")
+    session.delete(workout)
+    session.commit()
+
+
+# --------------------------------------------------------------------------- summaries
+def day_summaries(session: Session, start: date, end: date) -> list[DaySummary]:
+    """One row per day in [start, end] with intake, Garmin burn, logged strength kcal and balance.
+
+    Note: if a strength session was also recorded as an activity on the watch, its calories
+    are already in kcal_garmin and get counted twice. The UI should say so.
+    """
+    intake = {r[0]: r[1:] for r in session.exec(
+        select(FoodLog.day, func.sum(FoodLog.kcal), func.sum(FoodLog.protein_g),
+               func.sum(FoodLog.carbs_g), func.sum(FoodLog.fat_g))
+        .where(FoodLog.day >= start, FoodLog.day <= end).group_by(FoodLog.day))}
+    strength: dict[date, float] = defaultdict(float)
+    for d, kcal in session.exec(select(Workout.day, func.sum(Workout.kcal))
+                                .where(Workout.day >= start, Workout.day <= end).group_by(Workout.day)):
+        strength[d] = kcal
+    garmin = {g.day: g for g in session.exec(
+        select(GarminDaily).where(GarminDaily.day >= start, GarminDaily.day <= end))}
+
+    out = []
+    for i in range((end - start).days + 1):
+        d = start + timedelta(days=i)
+        kin, p, c, f = intake.get(d, (0, 0, 0, 0))
+        g = garmin.get(d)
+        s = DaySummary(day=d, kcal_in=kin or 0, protein_g=p or 0, carbs_g=c or 0, fat_g=f or 0,
+                       kcal_strength=strength[d], kcal_garmin=g.kcal_total if g else None,
+                       steps=g.steps if g else None, weight_kg=g.weight_kg if g else None)
+        if kin and s.kcal_garmin is not None:
+            s.balance = round(kin - s.kcal_garmin - s.kcal_strength)
+        out.append(s)
+    return out

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>FitApp</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <button id="prevDay" aria-label="Vorheriger Tag">‹</button>
+    <h1 id="dayLabel">Heute</h1>
+    <button id="nextDay" aria-label="Nächster Tag">›</button>
+  </header>
+
+  <main>
+    <!-- TODAY -->
+    <section id="tab-today" class="tab active">
+      <div class="card balance">
+        <div><span class="big" id="kcalIn">–</span><small>gegessen</small></div>
+        <div><span class="big" id="kcalOut">–</span><small>verbrannt</small></div>
+        <div><span class="big" id="kcalBal">–</span><small>Bilanz</small></div>
+      </div>
+      <div class="card macros">
+        <div><b id="mP">–</b><small>Protein g</small></div>
+        <div><b id="mC">–</b><small>Carbs g</small></div>
+        <div><b id="mF">–</b><small>Fett g</small></div>
+      </div>
+      <div class="card stats">
+        <div><b id="steps">–</b><small>Schritte</small></div>
+        <div><b id="weight">–</b><small>Gewicht kg</small></div>
+        <div><b id="garminActive">–</b><small>aktiv kcal</small></div>
+      </div>
+      <h2>Essen</h2>
+      <ul id="foodList" class="list"></ul>
+      <h2>Training</h2>
+      <ul id="workoutList" class="list"></ul>
+      <h2>Garmin-Aktivitäten</h2>
+      <ul id="activityList" class="list"></ul>
+    </section>
+
+    <!-- FOOD -->
+    <section id="tab-food" class="tab">
+      <div class="card">
+        <h2>Barcode scannen</h2>
+        <video id="scanVideo" playsinline muted hidden></video>
+        <div class="row">
+          <button id="scanBtn" class="primary">📷 Scannen</button>
+          <input id="barcodeInput" inputmode="numeric" placeholder="oder Barcode eintippen">
+          <button id="barcodeGo">OK</button>
+        </div>
+        <p id="scanStatus" class="muted"></p>
+      </div>
+
+      <div class="card" id="foodFound" hidden>
+        <h3 id="ffName"></h3>
+        <p class="muted" id="ffMacros"></p>
+        <div class="row">
+          <input id="ffGrams" type="number" inputmode="decimal" value="100" min="1"> <span>g</span>
+          <button id="ffLog" class="primary">Eintragen</button>
+        </div>
+      </div>
+
+      <div class="card" id="labelCard" hidden>
+        <h3>Unbekanntes Produkt</h3>
+        <p class="muted">Fotografiere die Nährwerttabelle. Die Werte werden mit dem Barcode gespeichert.</p>
+        <label class="filebtn primary">📸 Etikett fotografieren
+          <input id="labelPhoto" type="file" accept="image/*" capture="environment" hidden>
+        </label>
+        <form id="labelForm" hidden>
+          <label>Name <input name="name" required></label>
+          <label>Marke <input name="brand"></label>
+          <div class="grid4">
+            <label>kcal/100g <input name="kcal_100g" type="number" step="0.1" required></label>
+            <label>Protein <input name="protein_100g" type="number" step="0.1" required></label>
+            <label>Carbs <input name="carbs_100g" type="number" step="0.1" required></label>
+            <label>Fett <input name="fat_100g" type="number" step="0.1" required></label>
+          </div>
+          <label>Portion g <input name="serving_g" type="number" step="1"></label>
+          <p class="muted" id="labelConfidence"></p>
+          <button class="primary">Speichern</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Suchen</h2>
+        <input id="foodSearch" placeholder="Gespeicherte Lebensmittel…">
+        <ul id="searchResults" class="list"></ul>
+      </div>
+
+      <div class="card">
+        <h2>Freitext (KI-Schätzung)</h2>
+        <textarea id="mealText" rows="3" placeholder="z. B. 3 Rühreier mit Speck und Kaffee mit Hafermilch"></textarea>
+        <button id="mealEstimate">Schätzen</button>
+        <div id="mealResult" hidden>
+          <p id="mealSummary"></p>
+          <button id="mealLog" class="primary">Eintragen</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- WORKOUT -->
+    <section id="tab-workout" class="tab">
+      <form id="workoutForm" class="card">
+        <h2>Training eintragen</h2>
+        <label>Titel <input name="title" placeholder="z. B. Pull Day, Murph, Skills"></label>
+        <div class="grid4">
+          <label>Art
+            <select name="workout_type">
+              <option value="calisthenics">Calisthenics</option>
+              <option value="crossfit">CrossFit / WOD</option>
+              <option value="weights">Gewichte</option>
+              <option value="mobility">Mobility / Yoga</option>
+            </select>
+          </label>
+          <label>Intensität
+            <select name="intensity">
+              <option value="light">locker</option>
+              <option value="moderate" selected>mittel</option>
+              <option value="vigorous">hart</option>
+            </select>
+          </label>
+          <label>Dauer (min) <input name="duration_min" type="number" inputmode="numeric" value="45" min="1" required></label>
+          <label>kcal (leer = schätzen) <input name="kcal" type="number" inputmode="numeric" min="0"></label>
+        </div>
+        <h3>Übungen</h3>
+        <div id="exercises"></div>
+        <button type="button" id="addExercise">+ Übung</button>
+        <label>Notizen <textarea name="note" rows="2"></textarea></label>
+        <button class="primary">Speichern</button>
+        <p class="muted" id="workoutResult"></p>
+        <p class="muted">Hinweis: Hast du das Training auch auf der Uhr aufgezeichnet, sind die kcal schon in Garmin enthalten. Dann hier kcal = 0 eintragen.</p>
+      </form>
+    </section>
+
+    <!-- TRENDS -->
+    <section id="tab-trends" class="tab">
+      <div class="card"><h2>Gewicht</h2><canvas id="chartWeight"></canvas></div>
+      <div class="card"><h2>Kalorien: gegessen vs. verbrannt</h2><canvas id="chartKcal"></canvas></div>
+      <div class="card"><h2>Schritte</h2><canvas id="chartSteps"></canvas></div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-tab="today" class="active">🏠<span>Heute</span></button>
+    <button data-tab="food">🍳<span>Essen</span></button>
+    <button data-tab="workout">💪<span>Training</span></button>
+    <button data-tab="trends">📈<span>Verlauf</span></button>
+  </nav>
+
+  <div id="toast" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

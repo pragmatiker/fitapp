@@ -1,0 +1,15 @@
+# FitApp backend. Install with: pip install -r requirements.txt
+fastapi[standard]>=0.115
+sqlmodel>=0.0.22
+pydantic>=2.7
+python-multipart>=0.0.9   # photo uploads (label recognition)
+openai>=1.40              # meal-text and label-photo AI
+requests>=2.31
+python-dotenv>=1.0
+
+# Garmin client used by the prototype (getGarminData.py). It is not on PyPI:
+# install it from wherever you got it, e.g. `pip install -e /path/to/garmin_personal_api`
+# garmin_personal_api
+
+# dev
+pytest>=8
