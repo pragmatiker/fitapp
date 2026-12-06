@@ -10,6 +10,8 @@ Workout         A strength / calisthenics / CrossFit session, with estimated or 
 WorkoutExercise The exercises of a workout (sets, reps, added weight, hold time).
 GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight).
 
+Settings        One row with the daily targets (kcal and macro split in percent).
+
 Each table also has *Create / *Read / *Update models for the API layer.
 """
 
@@ -226,6 +228,33 @@ class GarminDaily(SQLModel, table=True):
     kcal_bmr: float | None = None
     weight_kg: float | None = None
     fetched_at: datetime = Field(default_factory=utcnow)
+
+
+# --------------------------------------------------------------------------- settings
+class GoalsBase(SQLModel):
+    """Daily targets. The three percentages are shares of kcal_target and must add up to 100."""
+    kcal_target: float = Field(gt=0, le=20000)
+    protein_pct: float = Field(ge=0, le=100)
+    carbs_pct: float = Field(ge=0, le=100)
+    fat_pct: float = Field(ge=0, le=100)
+
+
+class Settings(GoalsBase, table=True):
+    """Single row (id 1): the app has one user."""
+    __tablename__ = "settings"
+    id: int | None = Field(default=1, primary_key=True)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class GoalsUpdate(GoalsBase):
+    pass
+
+
+class GoalsRead(GoalsBase):
+    """Targets plus the gram targets derived from them (4 kcal/g protein and carbs, 9 kcal/g fat)."""
+    protein_g: int
+    carbs_g: int
+    fat_g: int
 
 
 # --------------------------------------------------------------------------- summaries

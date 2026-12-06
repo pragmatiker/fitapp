@@ -36,6 +36,7 @@ def summary(day: date = Query(default_factory=date.today, alias="date"), session
             "strength": s.kcal_strength,
         },
         "balance": s.balance,
+        "goals": crud.get_goals(session),
         "steps": s.steps,
         "weight_kg": s.weight_kg or crud.latest_weight(session),
         "food": [FoodLogRead.model_validate(f) for f in crud.food_log_for_day(session, day)],

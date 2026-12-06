@@ -115,3 +115,17 @@ def test_meal_is_stored_and_can_be_changed(client):
     b = client.post("/api/food-log/barcode", json={"day": "2026-12-06", "barcode": "1234", "grams": 150, "meal": "dinner"})
     assert b.json()["meal"] == "dinner"
     assert [f["meal"] for f in client.get("/api/summary?date=2026-12-06").json()["food"]] == [None, "dinner"]
+
+
+def test_goals_settings(client):
+    assert client.get("/api/settings").json() is None
+    assert client.get("/api/summary?date=2026-12-06").json()["goals"] is None
+    bad = client.put("/api/settings", json={"kcal_target": 2200, "protein_pct": 30, "carbs_pct": 50, "fat_pct": 30})
+    assert bad.status_code == 422 and "100" in bad.json()["detail"]
+    assert client.put("/api/settings", json={"kcal_target": 0, "protein_pct": 20, "carbs_pct": 50, "fat_pct": 30}).status_code == 422
+    g = client.put("/api/settings", json={"kcal_target": 2200, "protein_pct": 20, "carbs_pct": 50, "fat_pct": 30}).json()
+    assert (g["protein_g"], g["carbs_g"], g["fat_g"]) == (110, 275, 73)
+    g = client.put("/api/settings", json={"kcal_target": 2000, "protein_pct": 30, "carbs_pct": 40, "fat_pct": 30}).json()
+    assert (g["protein_g"], g["carbs_g"], g["fat_g"]) == (150, 200, 67)  # saving again replaces the single row
+    assert client.get("/api/settings").json() == g
+    assert client.get("/api/summary?date=2026-12-06").json()["goals"] == g
