@@ -25,7 +25,7 @@ pytest tests/test_db.py::test_search      # one test
 
 There is no linter, formatter or type-checker config, and the frontend has no build step or package.json.
 
-`garmin_personal_api` is not on PyPI; `requirements.txt` installs it from https://github.com/garmin/connect-personal-api-python (package `garmin-connect-personal-api-python`, Python 3.12+). The app and the tests also run without it: `garmin.py` catches the ImportError and Garmin data is simply absent.
+The Garmin client imports as `garmin_personal_api` but its PyPI name is `garmin-connect-personal-api-python` (Python 3.12+, source: https://github.com/garmin/connect-personal-api-python); it is in `requirements.txt`. The app and the tests also run without it: `garmin.py` catches the ImportError and Garmin data is simply absent.
 
 Environment variables: `FITAPP_DB` (SQLite path, or `:memory:`; default `backend/data/fitapp.db`), `FITAPP_AI_MODEL` (default `gpt-4o-mini`), `FITAPP_FRONTEND` (frontend directory override), `LOG_LEVEL`.
 

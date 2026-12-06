@@ -7,9 +7,8 @@ openai>=1.40              # meal-text and label-photo AI
 requests>=2.31
 python-dotenv>=1.0
 
-# Official Garmin Connect Personal API client (imports as garmin_personal_api).
-# Not on PyPI, so it is installed straight from GitHub. Needs Python 3.12+.
-garmin-connect-personal-api-python @ git+https://github.com/garmin/connect-personal-api-python
+# Official Garmin Connect Personal API client (imports as garmin_personal_api). Needs Python 3.12+.
+garmin-connect-personal-api-python>=1.1
 
 # dev
 pytest>=8
