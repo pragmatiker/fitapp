@@ -6,6 +6,9 @@ FoodItem        Food catalog keyed by barcode (EAN). Nutrition per 100 g, as pri
 FoodLog         What was eaten: from the catalog (barcode + grams), from an AI text estimate,
                 or typed in by hand. Macros are stored on the entry so later catalog edits
                 don't rewrite history.
+MealTemplate    A named group of foods ("Standard-Frühstück") that is logged in one step.
+MealTemplateItem  The foods of a template, with amounts and macros copied from the log entries
+                it was made from. Logging a template creates ordinary FoodLog rows.
 Workout         A strength / calisthenics / CrossFit session, with estimated or manual kcal.
 WorkoutExercise The exercises of a workout (sets, reps, added weight, hold time).
 GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight).
@@ -157,6 +160,67 @@ class FoodLogRead(FoodLogBase):
     food_item_id: int | None
     source: LogSource
     created_at: datetime
+
+
+# --------------------------------------------------------------------------- meal templates
+class MealTemplateItemBase(SQLModel):
+    name: str
+    grams: float | None = Field(default=None, gt=0)
+    kcal: float = Field(ge=0)
+    protein_g: float = Field(default=0, ge=0)
+    carbs_g: float = Field(default=0, ge=0)
+    fat_g: float = Field(default=0, ge=0)
+
+
+class MealTemplateItem(MealTemplateItemBase, table=True):
+    __tablename__ = "meal_template_item"
+    id: int | None = Field(default=None, primary_key=True)
+    template_id: int = Field(foreign_key="meal_template.id", ondelete="CASCADE", index=True)
+    position: int = 0
+    food_item_id: int | None = Field(default=None, foreign_key="food_item.id", ondelete="SET NULL")
+    source: LogSource = LogSource.manual
+    template: Optional["MealTemplate"] = Relationship(back_populates="items")
+
+
+class MealTemplate(SQLModel, table=True):
+    __tablename__ = "meal_template"
+    id: int | None = Field(default=None, primary_key=True)
+    name: str
+    meal: Meal | None = None   # the meal it was saved from; the Essen tab offers it first for that meal
+    created_at: datetime = Field(default_factory=utcnow)
+    items: list["MealTemplateItem"] = Relationship(
+        back_populates="template",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan", "order_by": "MealTemplateItem.position"},
+    )
+
+
+class MealTemplateFromDay(SQLModel):
+    """Save what is logged for one meal of a day (meal None = entries without a meal) as a template."""
+    name: str
+    day: date
+    meal: Meal | None = None
+
+
+class MealTemplateUpdate(SQLModel):
+    name: str
+
+
+class MealTemplateLog(SQLModel):
+    """Log all foods of a template to a day and meal."""
+    day: date
+    meal: Meal | None = None
+    eaten_at: time | None = None
+
+
+class MealTemplateItemRead(MealTemplateItemBase):
+    id: int
+
+
+class MealTemplateRead(SQLModel):
+    id: int
+    name: str
+    meal: Meal | None
+    items: list[MealTemplateItemRead] = []
 
 
 # --------------------------------------------------------------------------- workouts

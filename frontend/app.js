@@ -44,7 +44,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   if (b.dataset.tab === "trends") loadTrends();
   if (b.dataset.tab === "goals") { loadGoals(); loadKeys(); }
-  if (b.dataset.tab !== "food") stopScan(); else drawMealPick();
+  if (b.dataset.tab !== "food") stopScan(); else { drawMealPick(); loadTemplates(); }
   if (b.dataset.tab === "today") goToday();  // "Heute" always means today, whatever day was picked before
 });
 
@@ -53,6 +53,7 @@ const MEALS = { breakfast: "Frühstück", lunch: "Mittagessen", dinner: "Abendes
 const mealByTime = () => { const h = new Date().getHours() + new Date().getMinutes() / 60;
   return h < 10 ? "breakfast" : h >= 11.5 && h < 14.5 ? "lunch" : h >= 17.5 && h < 21.5 ? "dinner" : "snack"; };
 let meal = mealByTime(), mealPicked = false;  // a manual choice sticks until the app is reloaded
+let templates = [], editingTemplate = null;   // meal templates (see further down) and the id of the one opened with the pencil
 function drawMealPick() {
   if (!mealPicked) meal = mealByTime();
   $("#mealPick").replaceChildren(...Object.entries(MEALS).map(([k, label]) => {
@@ -60,8 +61,79 @@ function drawMealPick() {
     b.onclick = () => { meal = k; mealPicked = true; drawMealPick(); };
     return b;
   }));
+  drawTemplates();
 }
-drawMealPick();
+
+// ---------- meal templates ----------
+// A template is a saved copy of the foods of one meal (made on the Heute tab). The Essen tab lists the templates saved
+// from the chosen meal first and the others folded away; the plus logs every food as its own entry.
+const sumOf = (items, k) => items.reduce((a, i) => a + (i[k] || 0), 0);
+async function loadTemplates() {
+  try { templates = await api("/meal-templates"); } catch (e) { toast("Fehler: " + e.message); return; }
+  drawTemplates();
+}
+async function logTemplate(t) {
+  let entries;
+  try { entries = await post(`/meal-templates/${t.id}/log`, { day, meal, eaten_at: nowTime() }); }
+  catch (e) { toast("Fehler: " + e.message); return; }
+  refresh();
+  toast(`${t.name} eingetragen: ${MEALS[meal]} ✓`, { label: "Rückgängig", run: async () => {
+    await Promise.all(entries.map(e => api(`/food-log/${e.id}`, { method: "DELETE" }).catch(() => {})));
+    refresh();
+  } });
+}
+function templateRows(t, showMeal) {
+  const where = showMeal && t.meal ? " · " + MEALS[t.meal] : "";
+  const row = li(`<span>${esc(t.name)}<small>${t.items.length} Lebensmittel${where}</small></span><b>${fmt(sumOf(t.items, "kcal"))} kcal</b>
+    <button class="tpledit" aria-label="Vorlage bearbeiten">${icon("edit")}</button>
+    <button class="tpladd" aria-label="Vorlage eintragen">${icon("plus")}</button>
+    <small class="rowmacros">${macros(sumOf(t.items, "protein_g"), sumOf(t.items, "carbs_g"), sumOf(t.items, "fat_g"))}</small>`);
+  row.querySelector(".tpladd").onclick = () => logTemplate(t);
+  row.querySelector(".tpledit").onclick = () => { editingTemplate = editingTemplate === t.id ? null : t.id; drawTemplates(); };
+  if (editingTemplate !== t.id) return [row];
+  const box = li(`<form><label>Name <input name="name" required maxlength="60" value="${esc(t.name)}"></label>
+    <ul class="list">${t.items.map(i => `<li><span>${esc(i.name)}</span><b>${i.grams == null ? fmt(i.kcal) + " kcal" : fmt(i.grams) + " g"}</b></li>`).join("")}</ul>
+    <div class="row"><button class="primary">Speichern</button><button type="button" class="danger">${icon("trash")} Vorlage löschen</button></div></form>`);
+  box.className = "tplbox";
+  const change = async (opts, msg) => {
+    try { await api(`/meal-templates/${t.id}`, { headers: { "Content-Type": "application/json" }, ...opts }); toast(msg); }
+    catch (e) { toast("Fehler: " + e.message); }
+    editingTemplate = null; loadTemplates();
+  };
+  box.querySelector("form").onsubmit = e => { e.preventDefault();
+    change({ method: "PATCH", body: JSON.stringify({ name: e.target.elements.name.value }) }, "Vorlage gespeichert ✓"); };
+  box.querySelector(".danger").onclick = () => change({ method: "DELETE" }, `Vorlage „${t.name}“ gelöscht`);
+  return [row, box];
+}
+function drawTemplates() {
+  const mine = templates.filter(t => t.meal === meal), rest = templates.filter(t => t.meal !== meal);
+  $("#tplList").replaceChildren(...mine.flatMap(t => templateRows(t, false)));
+  $("#tplEmpty").hidden = mine.length > 0;
+  $("#tplEmpty").textContent = templates.length ? `Noch keine Vorlage für ${MEALS[meal]}.`
+    : "Noch keine Vorlagen. Auf dem Heute-Tab unter einer Mahlzeit „Als Vorlage speichern“ antippen.";
+  $("#tplHint").hidden = !templates.length;
+  $("#tplHint").textContent = `Plus trägt alles bei ${MEALS[meal]} ein. Einzelne Einträge kannst du danach auf Heute ändern oder löschen.`;
+  $("#tplMore").hidden = !rest.length;
+  $("#tplMore summary").textContent = `Weitere Vorlagen (${rest.length})`;
+  $("#tplMoreList").replaceChildren(...rest.flatMap(t => templateRows(t, true)));
+}
+// Heute tab, under the entries of a meal: asks for a name and saves that meal of the shown day as a template.
+function templateSaveButton(key, count) {
+  const b = Object.assign(document.createElement("button"), { className: "mealact", innerHTML: `${icon("bookmark")} Als Vorlage speichern` });
+  b.onclick = () => {
+    const f = Object.assign(document.createElement("form"), { className: "tplsave" });
+    f.innerHTML = `<label>Name der Vorlage <span class="row"><input name="name" required maxlength="60" placeholder="z. B. Standard-Frühstück"><button class="primary">Speichern</button></span></label>
+      <small>${count} Lebensmittel mit ${count === 1 ? "seiner Menge wird" : "ihren Mengen werden"} gemerkt.</small>`;
+    f.onsubmit = async e => {
+      e.preventDefault();
+      try { const t = await post("/meal-templates", { name: f.elements.name.value, day, meal: key }); toast(`Vorlage „${t.name}“ gespeichert ✓`); }
+      catch (err) { toast("Fehler: " + err.message); return; }
+      f.replaceWith(templateSaveButton(key, count));
+    };
+    b.replaceWith(f); f.elements.name.focus();
+  };
+  return b;
+}
 
 const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(0, 5) : null;
 
@@ -249,7 +321,7 @@ function drawFood(food) {
       el.lastChild.before(move);
       ul.append(el);
     }
-    group.append(ul); box.append(group);
+    group.append(ul, templateSaveButton(key, items.length)); box.append(group);
   }
   box.insertAdjacentHTML("beforeend", `<small class="swipehint">Zum Löschen nach links wischen</small>`);   // shown on touch screens only
 }
@@ -518,5 +590,6 @@ async function loadTrends() {
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+drawMealPick();
 refresh();
 loadProfile();

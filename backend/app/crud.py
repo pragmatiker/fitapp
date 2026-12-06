@@ -25,6 +25,10 @@ from .models import (
     GoalsUpdate,
     Intensity,
     LogSource,
+    MealTemplate,
+    MealTemplateFromDay,
+    MealTemplateItem,
+    MealTemplateLog,
     Settings,
     Workout,
     WorkoutCreate,
@@ -140,6 +144,69 @@ def delete_food_log(session: Session, entry_id: int) -> None:
         raise NotFound(f"food log {entry_id}")
     session.delete(entry)
     session.commit()
+
+
+# --------------------------------------------------------------------------- meal templates
+# Template items are copies, like food_log rows: editing the day afterwards or a catalog item never changes a template,
+# and logging a template makes ordinary food_log rows that can be changed or deleted one by one.
+ITEM_FIELDS = ("name", "grams", "kcal", "protein_g", "carbs_g", "fat_g", "food_item_id", "source")
+
+
+def _template_name(name: str) -> str:
+    name = name.strip()
+    if not name:
+        raise ValueError("template name is empty")
+    return name
+
+
+def _template(session: Session, template_id: int) -> MealTemplate:
+    template = session.get(MealTemplate, template_id)
+    if template is None:
+        raise NotFound(f"meal template {template_id}")
+    return template
+
+
+def list_meal_templates(session: Session) -> list[MealTemplate]:
+    return list(session.exec(select(MealTemplate).order_by(func.lower(MealTemplate.name), MealTemplate.id)))
+
+
+def create_meal_template(session: Session, data: MealTemplateFromDay) -> MealTemplate:
+    name = _template_name(data.name)
+    entries = [e for e in food_log_for_day(session, data.day) if e.meal == data.meal]
+    if not entries:
+        raise ValueError("nothing logged for this meal")
+    template = MealTemplate(name=name, meal=data.meal)
+    template.items = [MealTemplateItem(position=i, **{k: getattr(e, k) for k in ITEM_FIELDS})
+                      for i, e in enumerate(entries)]
+    session.add(template)
+    session.commit()
+    session.refresh(template)
+    return template
+
+
+def rename_meal_template(session: Session, template_id: int, name: str) -> MealTemplate:
+    template = _template(session, template_id)
+    template.name = _template_name(name)
+    session.add(template)
+    session.commit()
+    session.refresh(template)
+    return template
+
+
+def delete_meal_template(session: Session, template_id: int) -> None:
+    session.delete(_template(session, template_id))
+    session.commit()
+
+
+def log_meal_template(session: Session, template_id: int, data: MealTemplateLog) -> list[FoodLog]:
+    template = _template(session, template_id)
+    entries = [FoodLog(day=data.day, meal=data.meal, eaten_at=data.eaten_at, **{k: getattr(i, k) for k in ITEM_FIELDS})
+               for i in template.items]
+    session.add_all(entries)
+    session.commit()
+    for e in entries:
+        session.refresh(e)
+    return entries
 
 
 # --------------------------------------------------------------------------- workouts
