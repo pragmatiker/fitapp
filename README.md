@@ -15,7 +15,7 @@ git clone https://github.com/pragmatiker/fitapp.git
 cd fitapp/backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env                              # put your keys in, or enter them in the app under Ziele
+cp .env.example .env                              # put your keys in, or enter them in the app under Settings
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
