@@ -61,7 +61,7 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 
 | Feature | How |
 |---|---|
-| Garmin steps, calories, weight | Daily summary + weight endpoints, cached in SQLite (only today/yesterday refetched) |
+| Garmin steps, calories, weight, activities | Range endpoints, cached in SQLite: three Garmin requests at most every 15 minutes for today and yesterday, none for older days. "Aktualisieren" on the Heute tab asks Garmin right away |
 | Calorie balance | Eaten vs. Garmin total + logged strength workouts |
 | Barcode scanning | Native BarcodeDetector (Android Chrome) or ZXing (iPhone) |
 | Barcode lookup | Your own DB first, then Open Food Facts (saved for next time) |
@@ -74,6 +74,9 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 - Age: Garmin's profile settings carry no birth date, so `garmin.fetch_profile` reads the age from Garmin's fitness age
   endpoint (`chronologicalAge` in Garmin's API docs), not yet seen with a real key. Open `/api/garmin/check` on the running app: it shows status
   and field names only, no values, so the output is safe to share. The cardio list is confirmed with real data.
+- Daily values and weight are requested for a date range in one call each, as Garmin's API definition describes it
+  (`dailysummaries` with several days, `weight/range` with `dailyWeightSummaries`). The parsing was tested with made-up
+  responses in that shape, not yet with a real multi-day answer.
 - The Open Food Facts lookup and the AI calls were tested with mocked responses only.
 
 ## API (short)

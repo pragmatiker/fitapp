@@ -2,7 +2,7 @@
 
 Uses the `garmin_personal_api` package. The key is the one saved in the app, else
 GARMIN_PERSONAL_API_KEY (see keys.py).
-fetch_day() has the shape garmin_cache.load_days() expects.
+fetch_days() has the shape garmin_cache.load_days() expects.
 """
 from __future__ import annotations
 
@@ -80,72 +80,106 @@ def reset_api() -> None:
         _api = _failed = _profile_cache = None
 
 
-def _first(data: Any) -> dict:
-    if isinstance(data, list):
-        return data[0] if data and isinstance(data[0], dict) else {}
-    if isinstance(data, dict) and "data" in data:
-        return _first(data["data"])
-    return data if isinstance(data, dict) else {}
-
-
 def _kg(raw: float | None) -> float | None:
     if raw is None:
         return None
     return round(raw / 1000 if raw > 1000 else raw, 2)
 
 
-def fetch_weight(day_str: str) -> dict | None:
-    """Weight entry for a day, falling back to the last earlier measurement."""
-    api = get_api()
-    if not api:
-        return None
-    ok, body = safe_api_call(api.get, f"/weight-service/weight/all/{day_str}/{day_str}")
-    entry = _first(body) if ok else {}
-    if not entry.get("weight"):
-        ok, rng = safe_api_call(api.get, f"/weight-service/weight/range/{day_str}/{day_str}")
-        entry = (rng or {}).get("previousDateWeight") or {} if ok and isinstance(rng, dict) else {}
-    if not entry.get("weight"):
-        return None
-    bmi, fat = entry.get("bmi"), entry.get("bodyFat")
-    return {
-        "weight_kg": _kg(entry["weight"]),
-        "bmi": round(bmi, 1) if bmi is not None else None,
-        "body_fat_pct": round(fat, 1) if fat is not None else None,
-        "muscle_mass_kg": _kg(entry.get("muscleMass")),
-        "measured_at": entry.get("calendarDate", day_str),
-    }
+DAILY_PATH = "/usersummary-service/v2/dailysummaries"
+WEIGHT_RANGE_PATH = "/weight-service/weight/range"
 
 
-def fetch_day(day_str: str) -> tuple[bool, dict]:
-    """Daily totals for one day: steps, kcal_total, kcal_active, kcal_bmr, weight_kg (+ extras)."""
+def parse_daily(resp: Any) -> dict[str, dict]:
+    """Daily totals per calendarDate from a dailysummaries answer ({data: [one entry per day]})."""
+    items = resp.get("data") if isinstance(resp, dict) else resp
+    if isinstance(items, dict):
+        items = [items]
+    out: dict[str, dict] = {}
+    for day in items if isinstance(items, list) else []:
+        if not isinstance(day, dict) or not day.get("calendarDate"):
+            continue
+        movement = day.get("movement") or {}
+        if isinstance(movement, str):
+            try:
+                movement = json.loads(movement)
+            except ValueError:
+                movement = {}
+        steps = (movement or {}).get("steps") or {}
+        cal = day.get("calories") or {}
+        out[str(day["calendarDate"])[:10]] = {
+            "steps": steps.get("value"),
+            "kcal_total": cal.get("burnedTotal"),
+            "kcal_active": cal.get("burnedActive"),
+            "kcal_bmr": cal.get("burnedResting"),
+        }
+    return out
+
+
+def parse_weights(resp: Any, days: list[str]) -> dict[str, float | None]:
+    """Weight per day from a weight range answer.
+
+    A day without a measurement gets the last earlier one (starting from previousDateWeight),
+    so "today" shows the current weight even when the scale was not used today.
+    """
+    if not isinstance(resp, dict):
+        return {}
+    measured: dict[str, float] = {}
+    for item in resp.get("dailyWeightSummaries") or []:
+        if not isinstance(item, dict):
+            continue
+        latest = item.get("latestWeight") or {}
+        day = item.get("summaryDate") or latest.get("calendarDate")
+        if day and latest.get("weight"):
+            measured[str(day)[:10]] = _kg(latest["weight"])
+    last = _kg((resp.get("previousDateWeight") or {}).get("weight") or None)
+    out: dict[str, float | None] = {}
+    for d in sorted(days):
+        last = measured.get(d, last)
+        out[d] = last
+    return out
+
+
+def fetch_days(start: str, end: str) -> tuple[bool, dict[str, dict]]:
+    """Garmin values for every day from start to end (inclusive), in three requests in total.
+
+    One request each for the daily summaries, the weights and the activities of the whole
+    range. Returns (ok, {day: values}); ok is False when the daily summary request failed.
+    values has steps, kcal_total, kcal_active, kcal_bmr, and weight_kg / activities only when
+    their request worked, so a failed one does not wipe what is already stored.
+    """
     api = get_api()
     if not api:
-        return False, {"message": "Garmin not configured"}
-    ok, resp = safe_api_call(
-        api.get, f"/usersummary-service/v2/dailysummaries?startDate={day_str}&endDate={day_str}"
-    )
+        return False, {}
+    ok, resp = safe_api_call(api.get, DAILY_PATH, params={"startDate": start, "endDate": end})
     if not ok:
-        return False, resp
-    day = _first(resp)
-    movement = day.get("movement", {})
-    if isinstance(movement, str):
-        try:
-            movement = json.loads(movement)
-        except ValueError:
-            movement = {}
-    steps = (movement or {}).get("steps", {}) or {}
-    cal = day.get("calories", {}) or {}
-    weight = fetch_weight(day_str)
-    return True, {
-        "date": day_str,
-        "steps": steps.get("value", 0) or 0,
-        "distance_km": round((steps.get("distanceInMeters", 0) or 0) / 1000, 2),
-        "kcal_total": cal.get("burnedTotal", 0) or 0,
-        "kcal_active": cal.get("burnedActive", 0) or 0,
-        "kcal_bmr": cal.get("burnedResting", 0) or 0,
-        "resting_hr": (day.get("heartRate") or {}).get("restingValue"),
-        "weight_kg": weight["weight_kg"] if weight else None,
-    }
+        log.info("daily summaries not available: %s", resp)
+        return False, {}
+    d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
+    days = [date.fromordinal(o).isoformat() for o in range(d0.toordinal(), d1.toordinal() + 1)]
+    empty = {"steps": None, "kcal_total": None, "kcal_active": None, "kcal_bmr": None}
+    daily = parse_daily(resp)
+    out = {d: dict(daily.get(d, empty)) for d in days}
+
+    ok, resp = safe_api_call(api.get, f"{WEIGHT_RANGE_PATH}/{start}/{end}")
+    if ok and isinstance(resp, dict):
+        for d, kg in parse_weights(resp, days).items():
+            out[d]["weight_kg"] = kg
+    else:
+        log.info("weight range not available: %s", resp if not ok else type(resp).__name__)
+
+    ok, resp = safe_api_call(api.get, ACTIVITIES_PATH,
+                             params={"start": 0, "limit": ACTIVITY_LIMIT, "startDate": start, "endDate": end})
+    if ok and _items(resp) is not None:
+        for d in days:
+            out[d]["activities"] = []
+        for a in parse_activities(resp):
+            d = str(a.get("start") or "")[:10]
+            if d in out:
+                out[d]["activities"].append(a)
+    else:
+        log.info("activity list not available: %s", resp if not ok else type(resp).__name__)
+    return True, out
 
 
 # --- Activities and age -----------------------------------------------------
@@ -156,6 +190,7 @@ def fetch_day(day_str: str) -> tuple[bool, dict]:
 ACTIVITIES_PATH = "/activitylist-service/activities/search/activities"
 PROFILE_PATH = "/userprofile-service/userprofile/settings"
 FITNESS_AGE_PATH = "/fitnessage-service/fitnessage/v2"
+ACTIVITY_LIMIT = 200  # per range request; a month of training stays far below this
 PROFILE_TTL_S = 24 * 3600
 _profile_cache: tuple[float, dict] | None = None
 

@@ -52,6 +52,7 @@ def init_db(bind=None) -> None:
 ADDED_COLUMNS = [
     ("workout", "recorded_on_watch", "BOOLEAN NOT NULL DEFAULT 0"),
     ("settings", "target_weight_kg", "FLOAT"),
+    ("garmin_daily", "activities", "JSON"),
 ]
 
 

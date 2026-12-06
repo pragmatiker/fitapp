@@ -6,26 +6,24 @@ from sqlmodel import Session
 
 from .. import crud, garmin
 from ..db import get_session
-from ..garmin_cache import load_days
+from ..garmin_cache import fetched_at_utc, load_days
 from ..models import FoodLogRead, WorkoutRead
 
 router = APIRouter(tags=["dashboard"])
 
 
 def _fetcher():
-    return garmin.fetch_day if garmin.get_api() else None
-
-
-def _sync(session: Session, oldest: date) -> None:
-    days = min(max((date.today() - oldest).days + 1, 2), 365)
-    load_days(session, _fetcher(), days=days)
+    return garmin.fetch_days if garmin.get_api() else None
 
 
 @router.get("/summary")
-def summary(day: date = Query(default_factory=date.today, alias="date"), session: Session = Depends(get_session)):
-    _sync(session, day)
+def summary(day: date = Query(default_factory=date.today, alias="date"), refresh: bool = False,
+            session: Session = Depends(get_session)):
+    """One day. refresh=true asks Garmin now instead of waiting for the next regular update."""
+    days = min(max((date.today() - day).days + 1, 2), 365)
+    rows = load_days(session, _fetcher(), days=days, force=refresh)
     s = crud.day_summaries(session, day, day)[0]
-    garmin_row = next((r for r in load_days(session, None, days=1, today=day)), None)
+    garmin_row = next((r for r in rows if r.day == day), None)
     return {
         "date": day,
         "intake": {"kcal": s.kcal_in, "protein_g": s.protein_g, "carbs_g": s.carbs_g, "fat_g": s.fat_g},
@@ -41,7 +39,8 @@ def summary(day: date = Query(default_factory=date.today, alias="date"), session
         "weight_kg": s.weight_kg or crud.latest_weight(session),
         "food": [FoodLogRead.model_validate(f) for f in crud.food_log_for_day(session, day)],
         "workouts": [WorkoutRead.model_validate(w) for w in crud.list_workouts(session, day, day)],
-        "activities": garmin.fetch_activities(day.isoformat(), day.isoformat()),
+        "activities": (garmin_row.activities if garmin_row else None) or [],
+        "garmin_synced_at": fetched_at_utc(garmin_row) if garmin_row else None,
     }
 
 
@@ -61,9 +60,9 @@ def trends(days: int = Query(30, ge=2, le=365), session: Session = Depends(get_s
 
 
 @router.get("/garmin/activities")
-def activities(days: int = Query(7, ge=1, le=90)):
-    end = date.today()
-    return garmin.fetch_activities((end - timedelta(days=days - 1)).isoformat(), end.isoformat())
+def activities(days: int = Query(7, ge=1, le=90), session: Session = Depends(get_session)):
+    """Activities of the last days, from the same cache as the daily values."""
+    return [a for r in load_days(session, _fetcher(), days=days) for a in r.activities or []]
 
 
 @router.get("/garmin/check")
