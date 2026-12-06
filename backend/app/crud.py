@@ -390,3 +390,64 @@ def day_summaries(session: Session, start: date, end: date) -> list[DaySummary]:
             s.balance = round(kin - s.kcal_garmin - s.kcal_strength)
         out.append(s)
     return out
+
+
+# --------------------------------------------------------------------------- weight outlook
+KCAL_PER_KG = 7500        # rule of thumb for one kg of body fat
+OUTLOOK_MIN_DAYS = 3      # complete days needed before an average balance means anything
+TREND_MIN_WEIGH_INS = 3   # weigh-ins needed for a trend ...
+TREND_MIN_SPAN_DAYS = 7   # ... spread over at least this many days
+ETA_MAX_DAYS = 3 * 365
+
+
+def _slope_per_day(points: list[tuple[date, float]]) -> float | None:
+    """Least-squares slope in kg per day, or None with too few or too close weigh-ins."""
+    if len(points) < TREND_MIN_WEIGH_INS or (points[-1][0] - points[0][0]).days < TREND_MIN_SPAN_DAYS:
+        return None
+    xs = [(d - points[0][0]).days for d, _ in points]
+    mx, my = sum(xs) / len(xs), sum(w for _, w in points) / len(points)
+    return sum((x - mx) * (w - my) for x, (_, w) in zip(xs, points)) / sum((x - mx) ** 2 for x in xs)
+
+
+def weight_outlook(session: Session, today: date, days: int = 28) -> dict:
+    """Where the weight is heading, from the logged balance and from the scale, over the `days` before today.
+
+    expected_kg_per_week comes from the average daily balance of complete days (intake and Garmin total;
+    today is left out because it is not over) at KCAL_PER_KG. actual_kg_per_week is the slope of the
+    weigh-ins. Comparing the two shows whether the log matches what the scale says. Each ETA is None when
+    there is no target, too little data, or the weight is moving away from the target.
+    """
+    rows = day_summaries(session, today - timedelta(days=days), today)
+    goals = get_goals(session)
+    target = goals.target_weight_kg if goals else None
+    weights = [(r.day, r.weight_kg) for r in rows if r.weight_kg]
+    recent = [w for d, w in weights if (today - d).days < 7]
+    current = round(sum(recent) / len(recent), 1) if recent else latest_weight(session)
+    to_go = round(current - target, 1) if current and target else None   # positive = weight to lose
+
+    balances = [r.balance for r in rows[:-1] if r.balance is not None]
+    avg_balance = round(sum(balances) / len(balances)) if len(balances) >= OUTLOOK_MIN_DAYS else None
+    expected = None if avg_balance is None else avg_balance * 7 / KCAL_PER_KG
+    slope = _slope_per_day(weights)
+    actual = None if slope is None else slope * 7
+
+    def eta(kg_per_week: float | None) -> date | None:
+        if not to_go or not kg_per_week or (to_go > 0) != (kg_per_week < 0):
+            return None
+        need = abs(to_go / kg_per_week) * 7
+        return today + timedelta(days=round(need)) if need <= ETA_MAX_DAYS else None
+
+    return {
+        "days": days,
+        "target_weight_kg": target,
+        "weight_kg": current,
+        "to_go_kg": to_go,
+        "avg_balance_kcal": avg_balance,
+        "balance_days": len(balances),
+        "weigh_ins": len(weights),
+        "expected_kg_per_week": None if expected is None else round(expected, 2),
+        "actual_kg_per_week": None if actual is None else round(actual, 2),
+        "actual_pct_per_week": round(actual / current * 100, 2) if actual is not None and current else None,
+        "eta_by_balance": eta(expected),
+        "eta_by_trend": eta(actual),
+    }
