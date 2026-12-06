@@ -58,7 +58,7 @@ Plain HTML/CSS/JS in `frontend/`, one `app.js` module, Chart.js from a CDN. All 
 
 - There is no authentication in the app. It is expected to run behind a login at the reverse proxy (Authelia forward auth, see README). `api()` treats a 401 or a redirect as an expired session and reloads the page once (`toLogin`), so the proxy can show the login. Keep new fetches going through `api()` so they get this behaviour.
 - Barcode scanning uses the native `BarcodeDetector` where available and falls back to ZXing (needed on iPhone). The camera only works over HTTPS or on localhost; see the README for the Tailscale / tunnel options when testing on a phone.
-- `sw.js` caches the app shell (network first, cache as offline fallback) and never touches `/api/` or non-GET requests. When adding a shell file, add it to `SHELL`, and bump `CACHE` (`fitapp-v3`) when the cached shell must be invalidated. Only `ok` responses are cached, so a login redirect never ends up in the cache.
+- `sw.js` caches the app shell (network first, cache as offline fallback) and never touches `/api/` or non-GET requests. When adding a shell file, add it to `SHELL`, and bump `CACHE` (`fitapp-v4`) when the cached shell must be invalidated. Only `ok` responses are cached, so a login redirect never ends up in the cache. The shell is served with `Cache-Control: no-cache` (`AppShell` in `main.py`) and the service worker fetches it with `cache: "no-cache"`, so a deploy reaches the phone on the next open; keep both, or an old `app.js` ends up talking to a newer API.
 
 ## Tests
 

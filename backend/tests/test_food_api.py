@@ -94,3 +94,10 @@ def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch)
 
     monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: 1 / 0)
     assert client.post("/api/food-log/estimate", json={"text": "etwas anderes"}).status_code == 502
+
+
+def test_app_shell_must_be_revalidated(client):
+    r = client.get("/app.js")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    again = client.get("/app.js", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304

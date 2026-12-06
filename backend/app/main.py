@@ -30,6 +30,19 @@ app = FastAPI(title="FitApp", lifespan=lifespan)
 for r in (dashboard.router, foods.router, food_log.router, workouts.router):
     app.include_router(r, prefix="/api")
 
+class AppShell(StaticFiles):
+    """Static files that the browser must revalidate (ETag, cheap 304) before reuse.
+
+    Without Cache-Control browsers guess a lifetime and can keep an old app.js after a deploy,
+    which then talks to a newer API.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # The PWA is served from the same origin, so the camera, API and service worker share one URL.
 if FRONTEND.is_dir():
-    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="frontend")
+    app.mount("/", AppShell(directory=FRONTEND, html=True), name="frontend")
