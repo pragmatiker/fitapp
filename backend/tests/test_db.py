@@ -124,3 +124,35 @@ def test_day_summary(session):
     crud.create_workout(session, WorkoutCreate(day=d, title="WOD", duration_min=30, kcal=200))
     s = crud.day_summaries(session, d - timedelta(days=1), d)
     assert s[0].balance is None and s[1].balance == -800 and s[1].protein_g == 150
+
+
+def test_watch_recorded_workout_not_counted_twice(session):
+    d = date(2026, 12, 6)
+    session.add(GarminDaily(day=d, kcal_total=2600))
+    session.commit()
+    crud.log_food(session, FoodLogCreate(day=d, name="Lunch", kcal=2000))
+    w = crud.create_workout(session, WorkoutCreate(day=d, title="WOD", duration_min=30, kcal=200,
+                                                   recorded_on_watch=True))
+    assert w.kcal == 200 and WorkoutRead.model_validate(w).recorded_on_watch
+    s = crud.day_summaries(session, d, d)[0]
+    assert s.kcal_strength == 0 and s.balance == -600
+    crud.create_workout(session, WorkoutCreate(day=d, title="Skills", duration_min=20, kcal=100))
+    assert crud.day_summaries(session, d, d)[0].balance == -700
+
+
+def test_old_db_gets_new_workout_column(tmp_path):
+    from sqlalchemy import inspect
+    from app.db import make_engine
+    old = make_engine(tmp_path / "old.db")
+    with old.begin() as conn:  # the workout table as it was before recorded_on_watch existed
+        conn.exec_driver_sql("CREATE TABLE workout (id INTEGER PRIMARY KEY, day DATE NOT NULL, title VARCHAR NOT NULL, "
+                             "workout_type VARCHAR NOT NULL, intensity VARCHAR NOT NULL, duration_min FLOAT NOT NULL, "
+                             "body_weight_kg FLOAT, note VARCHAR, kcal FLOAT NOT NULL, kcal_is_manual BOOLEAN NOT NULL, "
+                             "created_at DATETIME NOT NULL)")
+        conn.exec_driver_sql("INSERT INTO workout VALUES (1, '2026-12-05', 'Alt', 'crossfit', 'moderate', 30, 80, "
+                             "NULL, 250, 1, '2026-12-05 10:00:00')")
+    init_db(old)
+    init_db(old)  # running it again must not fail
+    assert "recorded_on_watch" in {c["name"] for c in inspect(old).get_columns("workout")}
+    with Session(old) as s:
+        assert crud.list_workouts(s, date(2026, 12, 1), date(2026, 12, 6))[0].recorded_on_watch is False

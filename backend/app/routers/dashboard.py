@@ -65,6 +65,13 @@ def activities(days: int = Query(7, ge=1, le=90)):
     return garmin.fetch_activities((end - timedelta(days=days - 1)).isoformat(), end.isoformat())
 
 
+@router.get("/garmin/check")
+def garmin_check(days: int = Query(7, ge=1, le=90)):
+    """Status and structure (no values) of the Garmin activity and profile responses."""
+    end = date.today()
+    return garmin.check((end - timedelta(days=days - 1)).isoformat(), end.isoformat())
+
+
 @router.get("/profile")
 def profile(session: Session = Depends(get_session)):
     return {**garmin.fetch_profile(), "weight_kg": crud.latest_weight(session),
