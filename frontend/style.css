@@ -83,3 +83,17 @@ label.check input { width:auto; margin:0; }
 .keyform .row { display:flex; margin-top:4px; } .keyform .row input { margin-top:0; min-width:0; }
 .sync { display:flex; justify-content:space-between; align-items:center; margin:-4px 4px 4px; }
 .sync .link { width:auto; padding:0; }
+/* meal templates: save control under a meal on Heute, list on the Essen tab */
+.mealact { display:flex; align-items:center; gap:6px; width:100%; background:none; color:var(--muted); font-size:.85rem; padding:6px 6px 8px; text-align:left; }
+.tplsave { padding:0 6px 8px; } .tplsave label { margin:2px 0 4px; } .tplsave .row { margin-top:4px; } .tplsave .row input { margin-top:0; min-width:0; }
+.list.tpl li { background:#0f141d; }
+.tpl .tpledit { background:none; color:var(--muted); padding:8px 4px; }
+.tpl .tpladd { background:var(--acc); color:#04140a; padding:8px; line-height:0; }
+.tpl .tpladd .icon { width:22px; height:22px; stroke-width:2.4; }
+.list.tpl li.tplbox { display:block; background:none; border:1.5px solid #334155; }
+.tplbox label { margin-top:0; } .tplbox .list li { background:none; padding:3px 2px; margin:0; color:var(--muted); font-size:.9rem; }
+.tplbox .list b { color:var(--fg); font-weight:500; }
+.tplbox .row { margin-top:10px; justify-content:space-between; flex-wrap:wrap; }
+.danger { background:none; color:var(--red); padding-left:4px; padding-right:4px; }
+#tplHint { margin:6px 2px 0; } #tplEmpty { margin:0; }
+#tplMore { margin-top:10px; } #tplMore summary { color:var(--muted); font-size:.85rem; padding:6px 2px; cursor:pointer; } #tplMore ul { margin-top:6px; }
