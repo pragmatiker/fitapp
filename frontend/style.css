@@ -29,6 +29,13 @@ label input,label select,label textarea { margin-top:4px; }
 button,.filebtn { background:#243041; color:var(--fg); border:none; border-radius:10px; padding:10px 14px;
   font-size:1rem; cursor:pointer; white-space:nowrap; display:inline-block; }
 .link { background:none; color:var(--muted); padding:8px 0 0; font-size:.85rem; text-decoration:underline; display:block; }
+.seg { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+.seg button { padding:10px 0; font-size:.78rem; }
+.seg button.active { background:var(--acc); color:#04140a; font-weight:600; }
+.mealhead { display:flex; justify-content:space-between; margin:12px 4px 6px; font-size:.9rem; color:var(--muted); }
+.list li > span { flex:1; min-width:0; }
+.list li select.move { flex:none; width:30px; padding:4px 0; font-size:1rem; text-align:center; color:var(--muted); background:none; border:none;
+  appearance:none; -webkit-appearance:none; }
 .primary { background:var(--acc); color:#04140a; font-weight:600; }
 #scanVideo { width:100%; border-radius:10px; margin-bottom:8px; background:#000; }
 nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0f141d; border-top:1px solid var(--line);

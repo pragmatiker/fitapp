@@ -15,6 +15,7 @@ from .models import (
     FoodLog,
     FoodLogCreate,
     FoodLogFromBarcode,
+    FoodLogUpdate,
     GarminDaily,
     Intensity,
     LogSource,
@@ -113,6 +114,17 @@ def log_food_from_barcode(session: Session, data: FoodLogFromBarcode) -> FoodLog
 
 def food_log_for_day(session: Session, day: date) -> list[FoodLog]:
     return list(session.exec(select(FoodLog).where(FoodLog.day == day).order_by(FoodLog.eaten_at, FoodLog.id)))
+
+
+def update_food_log(session: Session, entry_id: int, data: FoodLogUpdate) -> FoodLog:
+    entry = session.get(FoodLog, entry_id)
+    if entry is None:
+        raise NotFound(f"food log {entry_id}")
+    entry.meal = data.meal
+    session.add(entry)
+    session.commit()
+    session.refresh(entry)
+    return entry
 
 
 def delete_food_log(session: Session, entry_id: int) -> None:
