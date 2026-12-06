@@ -1,6 +1,6 @@
 """AI helpers: estimate a typed meal, and read a nutrition label photo.
 
-Uses OpenAI (OPENAI_API_KEY), as in the original prototype.
+Uses OpenAI. The key is the one saved in the app, else OPENAI_API_KEY (see keys.py).
 """
 from __future__ import annotations
 
@@ -10,18 +10,22 @@ import os
 
 from pydantic import BaseModel, Field
 
+from . import keys
+
 log = logging.getLogger(__name__)
 MODEL = os.getenv("FITAPP_AI_MODEL", "gpt-4o-mini")
 
-_client = None
+_client: tuple[str | None, object] | None = None  # (key it was built with, client)
 
 
 def _openai():
+    """OpenAI client for the current key; rebuilt when the key was changed in the app."""
     global _client
-    if _client is None:
+    key = keys.current("openai")
+    if _client is None or _client[0] != key:
         from openai import OpenAI
-        _client = OpenAI()
-    return _client
+        _client = (key, OpenAI(api_key=key))  # raises without a key; the callers turn that into None
+    return _client[1]
 
 
 class MealItem(BaseModel):

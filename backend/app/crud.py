@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import zlib
 from collections import defaultdict
 from datetime import date, timedelta
 
 from sqlmodel import Session, col, func, or_, select
 
 from .models import (
+    ApiKey,
+    ApiKeyStatus,
     DaySummary,
     FoodItem,
     FoodItemCreate,
@@ -217,6 +221,75 @@ def save_goals(session: Session, data: GoalsUpdate) -> GoalsRead:
     session.commit()
     session.refresh(row)
     return _goals(row)
+
+
+# --------------------------------------------------------------------------- api keys
+# A key saved in the app wins; without one the environment variable (.env) is used, as before.
+# Error messages and logs must never contain a key or a part of it.
+API_KEY_ENV = {"garmin": "GARMIN_PERSONAL_API_KEY", "openai": "OPENAI_API_KEY"}
+
+
+def _key_name(name: str) -> str:
+    if name not in API_KEY_ENV:
+        raise NotFound(f"api key {name}")
+    return name
+
+
+def garmin_key_error(value: str) -> str | None:
+    """Why a Garmin Personal API key cannot be right, or None.
+
+    Garmin keys look like GCDC_<id>.<id>.<secret>.<number>, and the number is the CRC32 of
+    everything before the last dot. That catches a mistyped or cut-off key before Garmin sees it.
+    """
+    head, dot, tail = value.rpartition(".")
+    if not dot or not head or not tail.isdigit():
+        return "not a Garmin Personal API key (it must end in a dot and a checksum number)"
+    if zlib.crc32(head.encode()) != int(tail):
+        return "Garmin key checksum does not match: the key is mistyped or incomplete"
+    return None
+
+
+def stored_api_key(session: Session, name: str) -> str | None:
+    row = session.get(ApiKey, _key_name(name))
+    return row.value if row else None
+
+
+def resolve_api_key(session: Session, name: str) -> tuple[str | None, str | None]:
+    """(key, source) with source "app" or "env"; (None, None) when there is no key."""
+    value = stored_api_key(session, name)
+    if value:
+        return value, "app"
+    value = (os.environ.get(API_KEY_ENV[name]) or "").strip()
+    return (value, "env") if value else (None, None)
+
+
+def api_key_status(session: Session, name: str) -> ApiKeyStatus:
+    value, source = resolve_api_key(session, name)
+    # the last four characters only for keys long enough that they give nothing away
+    return ApiKeyStatus(is_set=bool(value), source=source,
+                        last4=value[-4:] if value and len(value) >= 20 else None)
+
+
+def save_api_key(session: Session, name: str, value: str) -> ApiKeyStatus:
+    value = "".join(value.split())  # pasted keys often carry a line break or spaces
+    if len(value) < 20:
+        raise ValueError("key is too short")
+    if _key_name(name) == "garmin" and (error := garmin_key_error(value)):
+        raise ValueError(error)
+    row = session.get(ApiKey, name) or ApiKey(name=name, value=value)
+    row.value, row.updated_at = value, utcnow()
+    session.add(row)
+    session.commit()
+    return api_key_status(session, name)
+
+
+def delete_api_key(session: Session, name: str) -> ApiKeyStatus:
+    """Forget the key saved in the app; the one from the environment (if any) is used again."""
+    row = session.get(ApiKey, _key_name(name))
+    if row:
+        session.delete(row)
+        session.commit()
+    return api_key_status(session, name)
 
 
 # --------------------------------------------------------------------------- summaries

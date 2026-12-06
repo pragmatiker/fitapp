@@ -179,6 +179,21 @@
         <button class="primary">Speichern</button>
         <p class="muted">Gerechnet wird mit 4 kcal pro g Protein und Carbs und 9 kcal pro g Fett.</p>
       </form>
+
+      <div class="card" id="keysCard">
+        <h2>API-Schlüssel</h2>
+        <p class="muted">Ein hier gespeicherter Schlüssel hat Vorrang vor dem aus der .env-Datei. Gespeicherte Schlüssel werden nie wieder angezeigt, nur ihre letzten vier Zeichen.</p>
+        <form class="keyform" data-key="garmin">
+          <label>Garmin Connect <small class="keystate"></small>
+            <span class="row"><input name="value" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Neuen Schlüssel einfügen" required><button>Speichern</button></span></label>
+          <button type="button" class="link keydel" hidden>Schlüssel aus der App entfernen</button>
+        </form>
+        <form class="keyform" data-key="openai">
+          <label>OpenAI <small class="keystate"></small>
+            <span class="row"><input name="value" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Neuen Schlüssel einfügen" required><button>Speichern</button></span></label>
+          <button type="button" class="link keydel" hidden>Schlüssel aus der App entfernen</button>
+        </form>
+      </div>
     </section>
 
     <!-- TRENDS -->

@@ -15,7 +15,7 @@ const api = async (path, opts = {}) => {
   const r = await fetch("/api" + path, { ...opts, redirect: "manual",
     headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest", ...opts.headers } });
   if (r.status === 401 || r.type === "opaqueredirect") throw toLogin();
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).detail || r.statusText), { status: r.status });
   return r.status === 204 ? null : r.json();
 };
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -38,7 +38,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   if (b.dataset.tab === "trends") loadTrends();
-  if (b.dataset.tab === "goals") loadGoals();
+  if (b.dataset.tab === "goals") { loadGoals(); loadKeys(); }
   if (b.dataset.tab !== "food") stopScan(); else drawMealPick();
   if (b.dataset.tab === "today") goToday();  // "Heute" always means today, whatever day was picked before
 });
@@ -117,6 +117,43 @@ $("#goalsForm").onsubmit = async e => {
     toast("Ziele gespeichert ✓"); await refresh(); openTab("today");
   } catch (err) { toast("Fehler: " + err.message); }
 };
+
+// ---------- API keys (Ziele tab): write-only, the server never sends a key back ----------
+const keyForm = name => $(`.keyform[data-key="${name}"]`);
+function drawKey(name, k) {
+  const f = keyForm(name), end = k.last4 ? ` · endet auf ${k.last4}` : "";
+  f.querySelector(".keystate").textContent = !k.is_set ? "Nicht gesetzt"
+    : (k.source === "app" ? "In der App gespeichert" : "Aus der .env-Datei") + end;
+  f.querySelector(".keydel").hidden = k.source !== "app";
+}
+async function loadKeys() {
+  try { for (const [name, k] of Object.entries(await api("/settings/keys"))) drawKey(name, k); }
+  catch (e) { toast("Fehler: " + e.message); }
+}
+// Garmin tries the key right away; the key is saved even if that login fails.
+const keySaved = (name, k) => name !== "garmin" || k.connected == null ? "Schlüssel gespeichert ✓"
+  : k.connected ? "Gespeichert, Garmin verbunden ✓" : "Gespeichert, aber die Anmeldung bei Garmin ist fehlgeschlagen";
+document.querySelectorAll(".keyform").forEach(f => {
+  const name = f.dataset.key;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const k = await api("/settings/keys/" + name, { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ value: f.elements.value.value }) });
+      f.reset(); drawKey(name, k); toast(keySaved(name, k)); refresh();
+    } catch (err) {
+      toast(err.status === 422 ? (name === "garmin"
+        ? "Nicht gespeichert: Das ist kein vollständiger Garmin-Schlüssel (Prüfsumme stimmt nicht)"
+        : "Nicht gespeichert: Der Schlüssel ist zu kurz") : "Fehler: " + err.message);
+    }
+  };
+  f.querySelector(".keydel").onclick = async () => {
+    try {
+      const k = await api("/settings/keys/" + name, { method: "DELETE" });
+      drawKey(name, k); toast(k.is_set ? "Entfernt, es gilt wieder der Schlüssel aus der .env-Datei" : "Schlüssel entfernt"); refresh();
+    } catch (err) { toast("Fehler: " + err.message); }
+  };
+});
 
 // ---------- today ----------
 function li(html, onDelete) {
