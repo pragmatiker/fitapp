@@ -26,6 +26,8 @@ const fmt = n => n == null ? "–" : Math.round(n).toLocaleString("de-DE");
 const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 let day = iso(new Date());
 const shiftDay = n => { const d = new Date(day); d.setDate(d.getDate() + n); day = iso(d); refresh(); };
+const goToday = () => { const t = iso(new Date()); if (day !== t) { day = t; refresh(); } };
+$("#dayLabel").onclick = goToday;
 $("#prevDay").onclick = () => shiftDay(-1);
 $("#nextDay").onclick = () => { if (day < iso(new Date())) shiftDay(1); };
 
@@ -35,6 +37,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   if (b.dataset.tab === "trends") loadTrends();
   if (b.dataset.tab !== "food") stopScan();
+  if (b.dataset.tab === "today") goToday();  // "Heute" always means today, whatever day was picked before
 });
 
 const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(0, 5) : null;
