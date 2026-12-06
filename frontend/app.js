@@ -19,7 +19,12 @@ const api = async (path, opts = {}) => {
   return r.status === 204 ? null : r.json();
 };
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 2500); };
+// action = { label, run }: adds a button to the toast (used for undo) and keeps it open longer
+const toast = (msg, action) => {
+  const t = $("#toast"); t.textContent = msg;
+  if (action) { const b = document.createElement("button"); b.textContent = action.label; b.onclick = () => { t.hidden = true; action.run(); }; t.append(b); }
+  t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, action ? 6000 : 2500);
+};
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;  // icon set: see index.html
 const fmt = n => n == null ? "–" : Math.round(n).toLocaleString("de-DE");
@@ -162,6 +167,47 @@ function li(html, onDelete) {
   if (onDelete) { const b = document.createElement("button"); b.className = "del"; b.innerHTML = icon("x"); b.ariaLabel = "Löschen"; b.onclick = onDelete; el.append(b); }
   return el;
 }
+// Swipe a row to the left to delete it. Vertical movement stays a normal scroll (touch-action: pan-y in the CSS).
+function swipeToDelete(el, onDelete) {
+  let x0 = null, y0, dx, dir, limit;   // dir: null = undecided, "x" = swiping, "y" = scrolling
+  const reset = () => { el.style.transition = ""; el.style.transform = ""; el.classList.remove("armed"); x0 = null; };
+  el.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) return reset();
+    ({ clientX: x0, clientY: y0 } = e.touches[0]); dx = 0; dir = null; limit = Math.min(120, el.offsetWidth * .35);
+  }, { passive: true });
+  el.addEventListener("touchmove", e => {
+    if (x0 == null || dir === "y") return;
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!dir) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      dir = mx < 0 && Math.abs(mx) > Math.abs(my) ? "x" : "y";
+      if (dir === "y") return;
+      el.style.transition = "none";
+    }
+    dx = Math.min(0, mx);
+    el.style.transform = `translateX(${dx}px)`;
+    el.classList.toggle("armed", -dx > limit);
+  }, { passive: true });
+  el.addEventListener("touchend", () => {
+    if (dir !== "x" || x0 == null) return;
+    if (-dx <= limit) return reset();
+    x0 = null; el.style.transition = ""; el.style.transform = "translateX(-110%)";
+    onDelete();
+  });
+  el.addEventListener("touchcancel", reset);
+}
+// Deletes at once and offers to put the entry back (a new row with the same values).
+async function deleteFood(f) {
+  try { await api(`/food-log/${f.id}`, { method: "DELETE" }); }
+  catch (e) { toast("Fehler: " + e.message); return refresh(); }
+  refresh();
+  toast(`${f.name} gelöscht`, { label: "Rückgängig", run: async () => {
+    const { day, eaten_at, meal, name, grams, kcal, protein_g, carbs_g, fat_g, note, source } = f;
+    try { await post("/food-log", { day, eaten_at, meal, name, grams, kcal, protein_g, carbs_g, fat_g, note, source }); }
+    catch (e) { toast("Fehler: " + e.message); }
+    refresh();
+  } });
+}
 function fillList(sel, items, render, empty) {
   const ul = $(sel); ul.innerHTML = "";
   if (!items.length) ul.append(Object.assign(document.createElement("li"), { className: "empty", textContent: empty }));
@@ -183,7 +229,8 @@ function drawFood(food) {
     const ul = Object.assign(document.createElement("ul"), { className: "list" });
     for (const f of items) {
       const el = li(`<span>${esc(f.name)}${f.grams == null ? "" : `<small>${fmt(f.grams)} g</small>`}</span><b>${fmt(f.kcal)} kcal</b><small class="rowmacros">${macros(f.protein_g, f.carbs_g, f.fat_g)}</small>`,
-        async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); });
+        () => deleteFood(f));
+      swipeToDelete(el, () => deleteFood(f));
       const move = Object.assign(document.createElement("select"), { className: "move", ariaLabel: "Mahlzeit ändern" });
       move.innerHTML = `<option value="" hidden></option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
       move.onchange = async () => {
@@ -196,6 +243,7 @@ function drawFood(food) {
     }
     group.append(ul); box.append(group);
   }
+  box.insertAdjacentHTML("beforeend", `<small class="swipehint">Zum Löschen nach links wischen</small>`);   // shown on touch screens only
 }
 
 async function refresh() {
