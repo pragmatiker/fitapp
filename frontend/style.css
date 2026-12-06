@@ -51,7 +51,9 @@ fieldset.meal legend { width:100%; padding:0 6px; }
 .ring .track { stroke:#263040; } .ring .over { stroke:var(--red); }
 .ring text { fill:var(--fg); font-weight:700; font-size:21px; } .ring text.of { fill:var(--muted); font-weight:400; font-size:11.5px; }
 .ring b { font-size:.8rem; } .ring small.warn { color:var(--red); }
-.macro { white-space:nowrap; margin-right:6px; color:var(--fg); }  /* label in the ring colour, value in the text colour */ small .macro { font-size:.75rem; }
+.macro { white-space:nowrap; margin-right:6px; color:var(--muted); }  /* dot in the ring colour, label grey, value in the text colour */
+.macro .dot { display:inline-block; width:.6em; height:.6em; border-radius:50%; margin-right:.35em; }
+.macro b { color:var(--fg); font-weight:500; } small .macro { font-size:.75rem; }
 .icon { width:1.25em; height:1.25em; vertical-align:-.25em; fill:none; stroke:currentColor; stroke-width:1.8;
   stroke-linecap:round; stroke-linejoin:round; }
 .primary { background:var(--acc); color:#04140a; font-weight:600; }
