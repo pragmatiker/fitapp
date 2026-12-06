@@ -1,0 +1,75 @@
+"""Barcode and label flow through the HTTP API, with Open Food Facts and the AI mocked."""
+import os
+
+os.environ["FITAPP_DB"] = ":memory:"
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import SQLModel
+
+from app import nutrition, openfoodfacts
+from app.db import engine, init_db
+from app.main import app
+
+OFF_SKYR = {"barcode": "4000000012345", "name": "Skyr", "brand": "Arla", "kcal_100g": 63, "protein_100g": 11,
+            "carbs_100g": 4, "fat_100g": 0.2, "serving_g": 150, "source": "import"}
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    SQLModel.metadata.drop_all(engine)
+    init_db()
+    monkeypatch.setattr(openfoodfacts, "lookup", lambda code: None)
+    with TestClient(app) as c:
+        yield c
+
+
+def test_barcode_from_open_food_facts_is_saved(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(openfoodfacts, "lookup", lambda code: calls.append(code) or dict(OFF_SKYR))
+    r = client.get("/api/foods/barcode/4 000000 012345").json()
+    assert r["found"] and r["food"]["source"] == "import" and r["food"]["barcode"] == "4000000012345"
+    client.get("/api/foods/barcode/4000000012345")
+    assert calls == ["4000000012345"]  # second scan is served from the own catalog
+
+
+def test_unknown_barcode_then_label_then_log(client, monkeypatch):
+    assert client.get("/api/foods/barcode/4012345678901").json() == {"found": False, "barcode": "4012345678901"}
+
+    monkeypatch.setattr(nutrition, "read_label", lambda data, mime: nutrition.LabelReading(
+        name="Haferflocken", kcal_100g=372, protein_100g=13.5, carbs_100g=58.7, fat_100g=None, confidence=0.6))
+    reading = client.post("/api/foods/label", files={"image": ("label.jpg", b"jpegbytes", "image/jpeg")}).json()
+    assert reading["kcal_100g"] == 372 and reading["fat_100g"] is None  # unreadable value stays empty
+    assert client.get("/api/foods").json() == []  # reading a label saves nothing
+
+    saved = client.post("/api/foods", json={"barcode": "4012345678901", "name": "Haferflocken", "kcal_100g": 372,
+                                            "protein_100g": 13.5, "carbs_100g": 58.7, "fat_100g": 7,
+                                            "source": "ai_label"})
+    assert saved.status_code == 200
+    assert client.get("/api/foods/barcode/4012345678901").json()["food"]["source"] == "ai_label"
+
+    entry = client.post("/api/food-log/barcode", json={"day": "2026-12-06", "barcode": "4012345678901", "grams": 50})
+    assert entry.status_code == 200 and entry.json()["kcal"] == 186
+
+
+def test_implausible_open_food_facts_data_asks_for_label(client, monkeypatch):
+    monkeypatch.setattr(openfoodfacts, "lookup", lambda code: {**OFF_SKYR, "kcal_100g": -5})
+    assert client.get("/api/foods/barcode/4000000012345").json()["found"] is False
+
+
+def test_label_errors(client, monkeypatch):
+    monkeypatch.setattr(nutrition, "read_label", lambda data, mime: None)
+    assert client.post("/api/foods/label", files={"image": ("l.jpg", b"x", "image/jpeg")}).status_code == 502
+    assert client.post("/api/foods/label", files={"image": ("l.jpg", b"", "image/jpeg")}).status_code == 422
+    assert client.post("/api/food-log/barcode", json={"day": "2026-12-06", "barcode": "1", "grams": 50}).status_code == 404
+
+
+def test_open_food_facts_parsing(monkeypatch):
+    class Resp:
+        def json(self):
+            return {"status": 1, "product": {"product_name": " Quark ", "brands": "Milbona, Lidl", "serving_quantity": "0",
+                                             "nutriments": {"energy_100g": 280, "proteins_100g": "12", "fat_100g": -1}}}
+    monkeypatch.setattr(openfoodfacts.requests, "get", lambda *a, **kw: Resp())
+    food = openfoodfacts.lookup("123")
+    assert food["name"] == "Quark" and food["brand"] == "Milbona" and food["kcal_100g"] == 66.9  # kJ converted
+    assert food["protein_100g"] == 12 and food["fat_100g"] == 0 and food["serving_g"] is None

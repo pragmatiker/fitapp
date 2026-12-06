@@ -45,6 +45,7 @@ Layering is `routers/` → `crud.py` → `models.py`, with three external-servic
 
 - Barcodes are normalized to digits only (`crud.normalize_barcode`) on every write and lookup. `food_item.barcode` is unique, and `upsert_food` updates the existing row for a known barcode.
 - Barcode resolution order (`GET /api/foods/barcode/{code}`): own catalog, then Open Food Facts (result saved into the catalog), otherwise `found: false`, which tells the frontend to ask for a label photo.
+- `LabelReading` fields are `None` when the AI could not read them; the frontend leaves those inputs empty instead of showing a guess.
 - AI results are never saved by the endpoint that produces them. `/foods/label` and `/food-log/estimate` return values for the user to check; the frontend then posts the confirmed values to `/foods` or `/food-log`.
 - `food_log` rows copy their macros at log time, so editing or deleting a catalog item never changes history (`food_item_id` becomes NULL on delete).
 - Workout kcal is either manual (`kcal_is_manual`) or estimated as MET × body weight × hours from the `MET_VALUES` table in `crud.py`. Body weight falls back to the latest cached Garmin weight, and creation fails with `ValueError` (422) if neither exists.
@@ -60,4 +61,4 @@ Plain HTML/CSS/JS in `frontend/`, one `app.js` module, Chart.js from a CDN. All 
 
 ## Tests
 
-`backend/tests/test_db.py` covers `crud` and `garmin_cache` against in-memory SQLite, with a fixture that drops and recreates all tables per test. There are no tests for the routers, `garmin.py`, `nutrition.py` or `openfoodfacts.py`; those were only exercised with mocked responses.
+`backend/tests/test_db.py` covers `crud` and `garmin_cache` against in-memory SQLite, with a fixture that drops and recreates all tables per test. `backend/tests/test_food_api.py` drives the barcode / label / log flow through the HTTP API with Open Food Facts and the AI monkeypatched. There are no tests for the workout and dashboard routers, `garmin.py` or the real AI calls in `nutrition.py`. `backend/conftest.py` is empty on purpose: it puts `backend/` on `sys.path` so plain `pytest` finds `app`.

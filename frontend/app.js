@@ -20,6 +20,7 @@ const api = async (path, opts = {}) => {
 };
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 2500); };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const fmt = n => n == null ? "–" : Math.round(n).toLocaleString("de-DE");
 
 // ---------- date handling ----------
@@ -67,29 +68,43 @@ async function refresh() {
   $("#mP").textContent = fmt(s.intake.protein_g); $("#mC").textContent = fmt(s.intake.carbs_g); $("#mF").textContent = fmt(s.intake.fat_g);
   $("#steps").textContent = fmt(s.steps); $("#weight").textContent = s.weight_kg ? s.weight_kg.toFixed(1) : "–";
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
-  fillList("#foodList", s.food, f => li(`<span>${f.name}<small>${fmt(f.grams)} g · P ${fmt(f.protein_g)} C ${fmt(f.carbs_g)} F ${fmt(f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
+  fillList("#foodList", s.food, f => li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g · "}P ${fmt(f.protein_g)} C ${fmt(f.carbs_g)} F ${fmt(f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
     async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); }), "Noch nichts eingetragen");
-  fillList("#workoutList", s.workouts, w => li(`<span>${w.title}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + w.exercises.map(x => x.exercise).join(", ") : ""}</small></span><b>${fmt(w.kcal)} kcal</b>`,
+  fillList("#workoutList", s.workouts, w => li(`<span>${esc(w.title)}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}</small></span><b>${fmt(w.kcal)} kcal</b>`,
     async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); }), "Kein Training");
-  fillList("#activityList", s.activities || [], a => li(`<span>${a.name || a.type}<small>${a.duration_min} min${a.distance_km ? " · " + a.distance_km + " km" : ""}</small></span><b>${fmt(a.kcal)} kcal</b>`), "Keine (oder Garmin nicht verbunden)");
+  fillList("#activityList", s.activities || [], a => li(`<span>${esc(a.name || a.type)}<small>${a.duration_min} min${a.distance_km ? " · " + a.distance_km + " km" : ""}</small></span><b>${fmt(a.kcal)} kcal</b>`), "Keine (oder Garmin nicht verbunden)");
 }
 
 // ---------- food: barcode ----------
-let currentFood = null, currentBarcode = null, scanStop = null;
+let currentFood = null, currentBarcode = null, scanStop = null, scanStarting = false;
+const SCAN_FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"];
+
+// Chrome on some desktops has BarcodeDetector but supports no formats; then ZXing is used as well.
+async function nativeDetector() {
+  if (!("BarcodeDetector" in window)) return null;
+  const have = await BarcodeDetector.getSupportedFormats().catch(() => []);
+  const formats = SCAN_FORMATS.filter(f => have.includes(f));
+  return formats.includes("ean_13") ? new BarcodeDetector({ formats }) : null;
+}
 
 async function startScan() {
+  if (scanStarting || scanStop) return;
+  scanStarting = true;
   const video = $("#scanVideo");
+  const camera = { video: { facingMode: "environment" } };
   $("#scanStatus").textContent = "Kamera startet…";
+  $("#foodFound").hidden = true; $("#labelCard").hidden = true;
   try {
-    if ("BarcodeDetector" in window) {
-      const detector = new BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"] });
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const detector = await nativeDetector();
+    if (detector) {
+      const stream = await navigator.mediaDevices.getUserMedia(camera);
       video.srcObject = stream; video.hidden = false; await video.play();
       let running = true;
       scanStop = () => { running = false; stream.getTracks().forEach(t => t.stop()); video.hidden = true; scanStop = null; };
       const loop = async () => {
         if (!running) return;
         const codes = await detector.detect(video).catch(() => []);
+        if (!running) return;
         if (codes.length) { scanStop(); onBarcode(codes[0].rawValue); } else requestAnimationFrame(loop);
       };
       loop();
@@ -97,31 +112,45 @@ async function startScan() {
       // iPhone / Firefox: no native detector, use ZXing
       const { BrowserMultiFormatReader } = await import("https://cdn.jsdelivr.net/npm/@zxing/browser@0.2.1/+esm");
       video.hidden = false;
-      const controls = await new BrowserMultiFormatReader().decodeFromVideoDevice(undefined, video, (res) => {
-        if (res) { scanStop(); onBarcode(res.getText()); }
+      let done = false;
+      // The callback can fire before decodeFromConstraints returns, so it stops via its own controls argument.
+      const controls = await new BrowserMultiFormatReader().decodeFromConstraints(camera, video, (res, _err, ctl) => {
+        if (!res || done) return;
+        done = true; ctl.stop(); video.hidden = true; scanStop = null;
+        onBarcode(res.getText());
       });
-      scanStop = () => { controls.stop(); video.hidden = true; scanStop = null; };
+      if (!done) scanStop = () => { done = true; controls.stop(); video.hidden = true; scanStop = null; };
     }
-    $("#scanStatus").textContent = "Barcode in die Kamera halten";
+    if (scanStop) $("#scanStatus").textContent = "Barcode in die Kamera halten";
+    if (!$("#tab-food").classList.contains("active")) stopScan();  // tab was left while the camera was starting
   } catch (e) {
-    $("#scanStatus").textContent = "Kamera nicht verfügbar (" + e.message + "). Hinweis: braucht HTTPS.";
+    $("#scanVideo").hidden = true;
+    $("#scanStatus").textContent = e.name === "NotAllowedError"
+      ? "Kein Zugriff auf die Kamera. Bitte in den Browser-Einstellungen für diese Seite erlauben, oder den Barcode eintippen."
+      : "Kamera nicht verfügbar (" + e.message + "). Hinweis: braucht HTTPS. Du kannst den Barcode auch eintippen.";
   }
+  scanStarting = false;
 }
-function stopScan() { if (scanStop) scanStop(); }
+function stopScan() { if (scanStop) { scanStop(); $("#scanStatus").textContent = ""; } }
 $("#scanBtn").onclick = () => scanStop ? stopScan() : startScan();
 $("#barcodeGo").onclick = () => { const v = $("#barcodeInput").value.trim(); if (v) onBarcode(v); };
+$("#barcodeInput").onkeydown = e => { if (e.key === "Enter") $("#barcodeGo").click(); };
 
 async function onBarcode(code) {
   currentBarcode = code; $("#barcodeInput").value = code;
   $("#scanStatus").textContent = `Suche ${code}…`;
   $("#foodFound").hidden = true; $("#labelCard").hidden = true;
-  const r = await api(`/foods/barcode/${encodeURIComponent(code)}`).catch(e => ({ found: false }));
+  let r;
+  try { r = await api(`/foods/barcode/${encodeURIComponent(code)}`); }
+  catch (e) { $("#scanStatus").textContent = "Suche fehlgeschlagen: " + e.message + ". Bitte noch einmal versuchen."; return; }
+  if (code !== currentBarcode) return;  // a newer scan has taken over
   if (r.found) {
     $("#scanStatus").textContent = r.food.source === "import" ? "Gefunden in Open Food Facts (gespeichert)" : "Aus deiner Datenbank";
     showFood(r.food);
   } else {
-    $("#scanStatus").textContent = "Nicht gefunden";
-    $("#labelCard").hidden = false; $("#labelForm").hidden = true; $("#labelForm").reset();
+    currentBarcode = r.barcode || code;
+    $("#scanStatus").textContent = `${currentBarcode} ist weder in deiner Datenbank noch bei Open Food Facts`;
+    openLabelCard("Unbekanntes Produkt", null);
   }
 }
 function showFood(food) {
@@ -132,11 +161,35 @@ function showFood(food) {
   $("#foodFound").hidden = false;
 }
 $("#ffLog").onclick = async () => {
-  await post("/food-log/barcode", { day, barcode: currentFood.barcode, grams: +$("#ffGrams").value, eaten_at: nowTime() });
-  toast("Eingetragen ✓"); $("#foodFound").hidden = true; refresh();
+  const grams = +$("#ffGrams").value;
+  if (!(grams > 0)) { toast("Bitte die Menge in Gramm eintragen"); return; }
+  try {
+    await post("/food-log/barcode", { day, barcode: currentFood.barcode, grams, eaten_at: nowTime() });
+    toast("Eingetragen ✓"); $("#foodFound").hidden = true; refresh();
+  } catch (e) { toast("Fehler: " + e.message); }
 };
+// Wrong values (Open Food Facts is crowd-sourced, the AI can misread): reopen the form with the saved values.
+$("#ffEdit").onclick = () => { currentBarcode = currentFood.barcode; $("#foodFound").hidden = true; openLabelCard("Werte korrigieren", currentFood); };
 
 // ---------- food: label photo ----------
+const LABEL_NUMBERS = ["kcal_100g", "protein_100g", "carbs_100g", "fat_100g", "sugar_100g", "sat_fat_100g", "fiber_100g", "salt_100g", "serving_g"];
+const LABEL_NAMES = { kcal_100g: "kcal", protein_100g: "Protein", carbs_100g: "Carbs", fat_100g: "Fett" };
+let labelSource = "manual";  // becomes "ai_label" once a photo was read
+
+function fillLabelForm(values) {
+  const f = $("#labelForm");
+  for (const k of ["name", "brand", ...LABEL_NUMBERS]) if (values[k] != null) f.elements[k].value = values[k];
+}
+// values = null: unknown product, the form stays closed until a photo was taken or "Von Hand" was tapped.
+function openLabelCard(title, values) {
+  $("#labelTitle").textContent = title;
+  $("#labelForm").reset(); $("#labelConfidence").textContent = "";
+  labelSource = values?.source || "manual";
+  if (values) fillLabelForm(values);
+  $("#labelForm").hidden = !values; $("#labelManual").hidden = !!values; $("#labelCard").hidden = false;
+}
+$("#labelManual").onclick = () => { $("#labelForm").hidden = false; $("#labelManual").hidden = true; };
+
 async function shrink(file, max = 1600) {
   const img = await createImageBitmap(file);
   const k = Math.min(1, max / Math.max(img.width, img.height));
@@ -146,22 +199,29 @@ async function shrink(file, max = 1600) {
 }
 $("#labelPhoto").onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
-  $("#labelConfidence").textContent = "KI liest das Etikett…"; $("#labelForm").hidden = false;
-  const fd = new FormData(); fd.append("image", await shrink(file), "label.jpg");
+  $("#labelConfidence").textContent = "KI liest das Etikett…"; $("#labelForm").hidden = false; $("#labelManual").hidden = true;
   try {
+    // If the browser cannot decode the photo for shrinking, send it as it is.
+    const blob = await shrink(file).catch(() => null) || file;
+    const fd = new FormData(); fd.append("image", blob, "label.jpg");
     const r = await api("/foods/label", { method: "POST", body: fd });
-    const f = $("#labelForm");
-    for (const k of ["name", "brand", "kcal_100g", "protein_100g", "carbs_100g", "fat_100g", "serving_g"]) if (r[k] != null) f[k].value = r[k];
-    $("#labelConfidence").textContent = `Bitte prüfen. Lesesicherheit: ${Math.round((r.confidence ?? 0) * 100)} %`;
+    fillLabelForm(r); labelSource = "ai_label";
+    const missing = Object.keys(LABEL_NAMES).filter(k => r[k] == null).map(k => LABEL_NAMES[k]);
+    const pct = Math.round((r.confidence ?? 0) * 100);
+    $("#labelConfidence").textContent = (pct < 70 ? "⚠️ Unsicher gelesen, bitte genau prüfen" : "Bitte prüfen")
+      + `. Lesesicherheit: ${pct} %.` + (missing.length ? ` Nicht lesbar: ${missing.join(", ")}.` : "");
   } catch (err) { $("#labelConfidence").textContent = "Konnte nicht gelesen werden: " + err.message + ". Werte bitte von Hand eintragen."; }
   e.target.value = "";
 };
 $("#labelForm").onsubmit = async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  for (const k of ["kcal_100g", "protein_100g", "carbs_100g", "fat_100g", "serving_g"]) f[k] = f[k] === "" ? null : +f[k];
-  const food = await post("/foods", { ...f, barcode: currentBarcode, source: "ai_label" });
-  toast("Gespeichert ✓"); $("#labelCard").hidden = true; showFood(food);
+  for (const k of LABEL_NUMBERS) f[k] = f[k] === "" ? null : +f[k];
+  f.name = f.name.trim(); f.brand = f.brand.trim() || null;
+  try {
+    const food = await post("/foods", { ...f, barcode: currentBarcode, source: labelSource });
+    toast("Gespeichert ✓"); $("#labelCard").hidden = true; $("#scanStatus").textContent = "Aus deiner Datenbank"; showFood(food);
+  } catch (err) { $("#labelConfidence").textContent = "Speichern fehlgeschlagen: " + err.message; }
 };
 
 // ---------- food: search ----------
@@ -169,7 +229,7 @@ let searchT;
 $("#foodSearch").oninput = e => { clearTimeout(searchT); searchT = setTimeout(async () => {
   const q = e.target.value.trim();
   const items = q.length < 2 ? [] : await api(`/foods?q=${encodeURIComponent(q)}`);
-  fillList("#searchResults", items, f => { const el = li(`<span>${f.name}<small>${fmt(f.kcal_100g)} kcal/100 g</small></span>`); el.onclick = () => showFood(f); return el; }, q.length < 2 ? "" : "Nichts gefunden");
+  fillList("#searchResults", items, f => { const el = li(`<span>${esc(f.name)}${f.brand ? " (" + esc(f.brand) + ")" : ""}<small>${fmt(f.kcal_100g)} kcal/100 g</small></span>`); el.onclick = () => showFood(f); return el; }, q.length < 2 ? "" : "Nichts gefunden");
 }, 250); };
 
 // ---------- food: free text ----------
@@ -179,7 +239,7 @@ $("#mealEstimate").onclick = async () => {
   $("#mealEstimate").disabled = true; $("#mealEstimate").textContent = "KI schätzt…";
   try {
     mealEstimate = await post("/food-log/estimate", { text });
-    $("#mealSummary").innerHTML = `<b>${mealEstimate.name}</b>: ${mealEstimate.kcal} kcal · P ${mealEstimate.protein_g} · C ${mealEstimate.carbs_g} · F ${mealEstimate.fat_g}<br><small>${mealEstimate.note}</small>`;
+    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${mealEstimate.kcal} kcal · P ${mealEstimate.protein_g} · C ${mealEstimate.carbs_g} · F ${mealEstimate.fat_g}<br><small>${esc(mealEstimate.note)}</small>`;
     $("#mealResult").hidden = false;
   } catch (e) { toast("KI nicht erreichbar: " + e.message); }
   $("#mealEstimate").disabled = false; $("#mealEstimate").textContent = "Schätzen";
@@ -194,7 +254,7 @@ $("#mealLog").onclick = async () => {
 const INTENSITY = { light: "locker", moderate: "mittel", vigorous: "hart" };
 function addExerciseRow(ex = {}) {
   const row = document.createElement("div"); row.className = "exrow";
-  row.innerHTML = `<input placeholder="Übung" value="${ex.exercise || ""}" data-k="exercise">
+  row.innerHTML = `<input placeholder="Übung" value="${esc(ex.exercise)}" data-k="exercise">
     <input type="number" inputmode="numeric" placeholder="Sätze" data-k="sets">
     <input type="number" inputmode="numeric" placeholder="Wdh." data-k="reps">
     <input type="number" inputmode="decimal" step="0.5" placeholder="+kg" data-k="added_weight_kg">

@@ -1,5 +1,6 @@
 """Food catalog: barcode lookup, label photo reading, search."""
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import ValidationError
 from sqlmodel import Session
 
 from .. import crud, nutrition, openfoodfacts
@@ -17,16 +18,24 @@ def by_barcode(barcode: str, session: Session = Depends(get_session)):
     if item is None:
         off = openfoodfacts.lookup(crud.normalize_barcode(barcode))
         if off:
-            item = crud.upsert_food(session, FoodItemCreate(**off))
+            try:
+                item = crud.upsert_food(session, FoodItemCreate.model_validate(off))
+            except ValidationError:
+                item = None  # implausible Open Food Facts data: treat as unknown and ask for the label
     if item is None:
         return {"found": False, "barcode": crud.normalize_barcode(barcode)}
     return {"found": True, "food": FoodItemRead.model_validate(item)}
 
 
 @router.post("/label")
-async def read_label(image: UploadFile = File(...)):
-    """Read a nutrition label photo with AI. Returns values for the user to check; nothing is saved yet."""
-    data = await image.read()
+def read_label(image: UploadFile = File(...)):
+    """Read a nutrition label photo with AI. Returns values for the user to check; nothing is saved yet.
+
+    Plain `def` on purpose: the AI call blocks for seconds and must run in the threadpool, not on the event loop.
+    """
+    data = image.file.read()
+    if not data:
+        raise HTTPException(422, "empty image")
     if len(data) > 10_000_000:
         raise HTTPException(413, "image too large")
     reading = nutrition.read_label(data, image.content_type or "image/jpeg")

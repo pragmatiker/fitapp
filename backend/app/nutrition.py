@@ -36,11 +36,12 @@ class MealEstimate(BaseModel):
 class LabelReading(BaseModel):
     name: str = Field(description="Product name, as printed, or a short description")
     brand: str | None = None
-    kcal_100g: float = Field(description="Energy per 100 g (or 100 ml) in kcal")
-    protein_100g: float
-    carbs_100g: float
+    # None = not readable on the photo. The app leaves the field empty for the user instead of showing a guess.
+    kcal_100g: float | None = Field(None, description="Energy per 100 g (or 100 ml) in kcal")
+    protein_100g: float | None = None
+    carbs_100g: float | None = None
     sugar_100g: float | None = None
-    fat_100g: float
+    fat_100g: float | None = None
     sat_fat_100g: float | None = None
     fiber_100g: float | None = None
     salt_100g: float | None = None
@@ -76,7 +77,9 @@ def read_label(image: bytes, mime: str = "image/jpeg") -> LabelReading | None:
                 {"role": "system", "content": "Read the nutrition label in the photo. Return values per 100 g "
                  "(or 100 ml). If only per-serving values are printed, convert using the serving size. "
                  "kJ must be converted to kcal (divide by 4.184) only if no kcal value is printed. "
-                 "Do not guess values that are not visible; lower the confidence instead."},
+                 "Decimal commas (German labels: 3,5 g) are decimal points. "
+                 "Do not guess values that are not visible: return null for them and lower the confidence. "
+                 "If the photo shows no nutrition label at all, return null for all values and confidence 0."},
                 {"role": "user", "content": [
                     {"type": "text", "text": "Nutrition label:"},
                     {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
