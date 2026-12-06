@@ -98,6 +98,9 @@ def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch)
         item("Brötchen", 1, 270, 9, 53, 1.5, "piece", 60), item("Honig", 50, 304, 0, 82, 0, "g", 20)]))
     roll = client.post("/api/food-log/estimate", json={"text": "Ein Brötchen, 50g Honig"}).json()
     assert [i["grams"] for i in roll["items"]] == [60, 50] and roll["items"][0]["kcal"] == 162
+    # a stated weight is found in either field: 300 x 1, 1 x 300 and 300 x 300 are all 300 g; 0.5 g stays 0.5 g
+    grams = lambda amount, each: item("x", amount, 25, 1, 4, 0, "g", each).grams
+    assert [grams(300, 1), grams(1, 300), grams(300, 300), grams(0.5, 1), grams(1, 1)] == [300, 300, 300, 0.5, 1]
 
     monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: 1 / 0)
     assert client.post("/api/food-log/estimate", json={"text": "etwas anderes"}).status_code == 502

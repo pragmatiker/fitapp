@@ -33,7 +33,8 @@ class MealItem(BaseModel):
     name: str = Field(description="Ingredient, in the user's language")
     # Amount and unit are asked for separately and multiplied in code. With a single "grams" field the model
     # copied counts into it: "Ein Brötchen" came back as 1 g.
-    amount: float = Field(description="The number the user wrote for this ingredient (ein/eine/a = 1); 1 if none")
+    amount: float = Field(description="The number the user wrote for this ingredient: 300 for '300g', 2 for "
+                                      "'2 Eier', 1 for 'ein/eine/a'; 1 if none")
     unit: Literal["g", "ml", "piece", "tbsp", "tsp", "portion"] = Field(
         description="What the amount counts. 'g' or 'ml' only if the user wrote a weight or volume; a counted food "
                     "(Brötchen, Ei, Scheibe, Apfel, Glas, Dose) is 'piece'; no amount at all is 'portion'")
@@ -45,7 +46,11 @@ class MealItem(BaseModel):
 
     @property
     def grams(self) -> float:
-        return self.amount * (1 if self.unit == "g" else self.grams_per_unit)   # a stated weight is never changed
+        if self.unit != "g":
+            return self.amount * self.grams_per_unit
+        # A stated weight is used as written. The model sometimes puts it into grams_per_unit with amount 1
+        # ("300g Gemüse (...)" came back as 1 x 300), so take it from there in that case.
+        return self.grams_per_unit if self.amount <= 1 < self.grams_per_unit else self.amount
 
 
 class MealBreakdown(BaseModel):
@@ -103,7 +108,8 @@ MEAL_PROMPT = (
     "- ml: grams_per_unit is the density (1 for water, milk, juice; 0.92 for oil).\n"
     "- A stated weight refers to the food as described: 'gekocht'/'cooked' means cooked weight and cooked values. "
     "Without such a word, meat, fish, rice, pasta and vegetables are raw weight with raw values.\n"
-    "- A group with one weight, e.g. '300g Gemüse (Tomate, Zucchini)', is ONE item with the average values of the mix.\n"
+    "- A group with one weight, e.g. '300g Gemüse (Tomate, Zucchini)', is ONE item with the average values of the "
+    "mix: amount 300, unit 'g', grams_per_unit 1.\n"
     "- Spoons: unit 'tbsp' (EL) with grams_per_unit 12 for oil or butter and 15 for other foods; unit 'tsp' (TL) "
     "with 4 for oil and 5 for other foods.\n"
     "- Without any amount: amount 1, unit 'portion', grams_per_unit = one standard adult portion; say so in the note.\n"
