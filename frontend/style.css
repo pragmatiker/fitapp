@@ -18,7 +18,7 @@ small { display:block; color:var(--muted); font-size:.75rem; }
 .list { list-style:none; margin:0; padding:0; }
 .list li { background:var(--card); border-radius:10px; padding:10px 12px; margin-bottom:6px; display:flex;
   justify-content:space-between; align-items:center; gap:8px; }
-.list li .del { background:none; border:none; color:var(--muted); font-size:1.1rem; }
+.list li .del { background:none; border:none; color:var(--muted); font-size:1.1rem; padding:8px 4px; }
 .list li.empty { color:var(--muted); justify-content:center; }
 input,select,textarea { width:100%; background:#0f141d; color:var(--fg); border:1px solid var(--line);
   border-radius:10px; padding:10px; font-size:16px; }
@@ -39,6 +39,9 @@ fieldset.meal legend { width:100%; padding:0 6px; }
 .mealhead i { flex:1; min-width:6px; border-top:1.5px solid #334155; }  /* the frame line between the legend parts */
 .mealmacros { margin:0 8px 8px; }
 .list li > span { flex:1; min-width:0; }
+/* Macros of an entry: a second line across the whole row, so name, kcal and buttons cannot squeeze it into wrapping. */
+.list li { flex-wrap:wrap; } .list li > b { white-space:nowrap; }
+.list li > .rowmacros { order:9; flex-basis:100%; margin-top:-4px; }
 .list li select.move { flex:none; width:30px; padding:4px 0; font-size:1rem; text-align:center; color:var(--muted); background:none; border:none;
   appearance:none; -webkit-appearance:none; height:30px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20V4.5M4.5 8 8 4.5 11.5 8M16 4v15.5M12.500 16l3.500 3.500 3.500-3.500'/%3E%3C/svg%3E") center / 20px no-repeat; }
 .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:0 8px; }

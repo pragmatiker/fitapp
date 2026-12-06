@@ -182,7 +182,7 @@ function drawFood(food) {
       <small class="mealmacros">${macros(sum("protein_g"), sum("carbs_g"), sum("fat_g"))}</small>`;
     const ul = Object.assign(document.createElement("ul"), { className: "list" });
     for (const f of items) {
-      const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g<br>"}${macros(f.protein_g, f.carbs_g, f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
+      const el = li(`<span>${esc(f.name)}${f.grams == null ? "" : `<small>${fmt(f.grams)} g</small>`}</span><b>${fmt(f.kcal)} kcal</b><small class="rowmacros">${macros(f.protein_g, f.carbs_g, f.fat_g)}</small>`,
         async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); });
       const move = Object.assign(document.createElement("select"), { className: "move", ariaLabel: "Mahlzeit ändern" });
       move.innerHTML = `<option value="" hidden></option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
@@ -381,7 +381,7 @@ $("#mealEstimate").onclick = async () => {
   try {
     mealEstimate = await post("/food-log/estimate", { text });
     $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${fmt(mealEstimate.kcal)} kcal<br>${macros(mealEstimate.protein_g, mealEstimate.carbs_g, mealEstimate.fat_g)}<br><small>${esc(mealEstimate.note)}</small>`
-      + `<ul class="list">${(mealEstimate.items || []).map(i => `<li><span>${esc(i.name)}<small>${fmt(i.grams)} g<br>${macros(i.protein_g, i.carbs_g, i.fat_g)}</small></span><b>${fmt(i.kcal)} kcal</b></li>`).join("")}</ul>`;
+      + `<ul class="list">${(mealEstimate.items || []).map(i => `<li><span>${esc(i.name)}<small>${fmt(i.grams)} g</small></span><b>${fmt(i.kcal)} kcal</b><small class="rowmacros">${macros(i.protein_g, i.carbs_g, i.fat_g)}</small></li>`).join("")}</ul>`;
     $("#mealResult").hidden = false;
   } catch (e) { toast("KI nicht erreichbar: " + e.message); }
   $("#mealEstimate").disabled = false; $("#mealEstimate").textContent = "Schätzen";
