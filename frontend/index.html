@@ -12,10 +12,24 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <!-- Icon set: one style for the whole app. 24x24 grid, outline only, 1.8 stroke, round ends, colour from the text.
+       Use as <svg class="icon"><use href="#i-name"/></svg>. No emoji or bitmap icons in the UI. -->
+  <svg xmlns="http://www.w3.org/2000/svg" hidden>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 3.5l9 8M5.5 9.5V20h4.5v-6h4v6h4.5V9.5"/></symbol>
+    <symbol id="i-food" viewBox="0 0 24 24"><path d="M6 3v6a2.5 2.5 0 0 0 5 0V3M8.5 3v18M17.5 21V3c-2.5 1.6-3.5 4.6-3.5 8.5h3.5"/></symbol>
+    <symbol id="i-workout" viewBox="0 0 24 24"><path d="M3 9.5v5M6.5 6.5v11M17.5 6.5v11M21 9.5v5M6.5 12h11"/></symbol>
+    <symbol id="i-trends" viewBox="0 0 24 24"><path d="M4 4v16h16M7.5 15.5l4-5 3 3 4.5-6.5"/></symbol>
+    <symbol id="i-goals" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.5 8H7l1.5-2.5h7L17 8h2.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8z"/><circle cx="12" cy="13.2" r="3.4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M9.5 5.5 16 12l-6.5 6.5"/></symbol>
+  </svg>
   <header>
-    <button id="prevDay" aria-label="Vorheriger Tag">‹</button>
+    <button id="prevDay" aria-label="Vorheriger Tag"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
     <h1 id="dayLabel">Heute</h1>
-    <button id="nextDay" aria-label="Nächster Tag">›</button>
+    <button id="nextDay" aria-label="Nächster Tag"><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
   </header>
 
   <main>
@@ -53,7 +67,7 @@
         <h2>Barcode scannen</h2>
         <video id="scanVideo" playsinline muted hidden></video>
         <div class="row">
-          <button id="scanBtn" class="primary">📷 Scannen</button>
+          <button id="scanBtn" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg> Scannen</button>
           <input id="barcodeInput" inputmode="numeric" placeholder="oder Barcode eintippen">
           <button id="barcodeGo">OK</button>
         </div>
@@ -73,7 +87,7 @@
       <div class="card" id="labelCard" hidden>
         <h3 id="labelTitle">Unbekanntes Produkt</h3>
         <p class="muted">Fotografiere die Nährwerttabelle. Die Werte werden mit dem Barcode gespeichert.</p>
-        <label class="filebtn primary">📸 Etikett fotografieren
+        <label class="filebtn primary"><svg class="icon" aria-hidden="true"><use href="#i-camera"/></svg> Etikett fotografieren
           <input id="labelPhoto" type="file" accept="image/*" capture="environment" hidden>
         </label>
         <button id="labelManual" class="link">Ohne Foto von Hand eintragen</button>
@@ -176,11 +190,11 @@
   </main>
 
   <nav>
-    <button data-tab="today" class="active">🏠<span>Heute</span></button>
-    <button data-tab="food">🍳<span>Essen</span></button>
-    <button data-tab="workout">💪<span>Training</span></button>
-    <button data-tab="trends">📈<span>Verlauf</span></button>
-    <button data-tab="goals">🎯<span>Ziele</span></button>
+    <button data-tab="today" class="active"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span>Heute</span></button>
+    <button data-tab="food"><svg class="icon" aria-hidden="true"><use href="#i-food"/></svg><span>Essen</span></button>
+    <button data-tab="workout"><svg class="icon" aria-hidden="true"><use href="#i-workout"/></svg><span>Training</span></button>
+    <button data-tab="trends"><svg class="icon" aria-hidden="true"><use href="#i-trends"/></svg><span>Verlauf</span></button>
+    <button data-tab="goals"><svg class="icon" aria-hidden="true"><use href="#i-goals"/></svg><span>Ziele</span></button>
   </nav>
 
   <div id="toast" hidden></div>
