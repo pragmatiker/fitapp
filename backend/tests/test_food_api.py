@@ -129,3 +129,9 @@ def test_goals_settings(client):
     assert (g["protein_g"], g["carbs_g"], g["fat_g"]) == (150, 200, 67)  # saving again replaces the single row
     assert client.get("/api/settings").json() == g
     assert client.get("/api/summary?date=2026-12-06").json()["goals"] == g
+    assert g["target_weight_kg"] is None  # optional
+    base = {"kcal_target": 2000, "protein_pct": 30, "carbs_pct": 40, "fat_pct": 30}
+    assert client.put("/api/settings", json={**base, "target_weight_kg": 78.5}).json()["target_weight_kg"] == 78.5
+    assert client.get("/api/summary?date=2026-12-06").json()["goals"]["target_weight_kg"] == 78.5
+    assert client.put("/api/settings", json={**base, "target_weight_kg": 5}).status_code == 422
+    assert client.put("/api/settings", json={**base, "target_weight_kg": None}).json()["target_weight_kg"] is None

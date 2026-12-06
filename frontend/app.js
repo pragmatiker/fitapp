@@ -98,17 +98,23 @@ const openTab = name => document.querySelector(`nav button[data-tab=${name}]`).c
 $("#goalsHint").onclick = () => openTab("goals");
 
 const GOAL_FIELDS = ["kcal_target", "protein_pct", "carbs_pct", "fat_pct"];
+let currentWeight = null;  // latest Garmin weight from the last summary, for the hint under the target weight
 function goalsPreview() {
   const f = $("#goalsForm"), v = Object.fromEntries(GOAL_FIELDS.map(k => [k, +f.elements[k].value || 0]));
   const sum = v.protein_pct + v.carbs_pct + v.fat_pct, g = (pct, per) => fmt(v.kcal_target * pct / 100 / per);
   $("#goalsPreview").textContent = (sum === 100 ? "Summe 100 % ✓" : `Summe ${fmt(sum)} %, es müssen 100 % sein`)
     + (v.kcal_target ? ` · Protein ${g(v.protein_pct, 4)} g · Carbs ${g(v.carbs_pct, 4)} g · Fett ${g(v.fat_pct, 9)} g` : "");
-  return sum === 100 ? v : null;
+  const target = +f.elements.target_weight_kg.value || null, kg = n => n.toLocaleString("de-DE", { maximumFractionDigits: 1 });
+  const diff = target && currentWeight ? Math.round((currentWeight - target) * 10) / 10 : null;
+  $("#weightPreview").hidden = diff === null;
+  if (diff !== null) $("#weightPreview").textContent = `Aktuell ${kg(currentWeight)} kg laut Garmin · `
+    + (diff ? `noch ${kg(Math.abs(diff))} kg ${diff > 0 ? "abnehmen" : "zunehmen"}` : "Ziel erreicht");
+  return sum === 100 ? { ...v, target_weight_kg: target } : null;
 }
 async function loadGoals() {
   try {
     const g = await api("/settings");
-    if (g) for (const k of GOAL_FIELDS) $("#goalsForm").elements[k].value = g[k];
+    if (g) for (const k of [...GOAL_FIELDS, "target_weight_kg"]) $("#goalsForm").elements[k].value = g[k] ?? "";
     goalsPreview();
   } catch (e) { toast("Fehler: " + e.message); }
 }
@@ -271,6 +277,7 @@ async function refresh(askGarmin = false) {
   bal.className = "big " + (s.balance == null ? "" : s.balance > 0 ? "pos" : "neg");
   drawRings(s.intake, s.goals);
   $("#steps").textContent = fmt(s.steps); $("#weight").textContent = s.weight_kg ? s.weight_kg.toFixed(1) : "–";
+  currentWeight = s.weight_kg || null;
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
   drawFood(s.food);
   fillList("#workoutList", s.workouts, w => li(`<span>${esc(w.title)}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}${w.recorded_on_watch ? " · in Garmin enthalten" : ""}</small></span><b${w.recorded_on_watch ? ' class="muted"' : ""}>${fmt(w.kcal)} kcal</b>`,
