@@ -32,8 +32,12 @@ button,.filebtn { background:#243041; color:var(--fg); border:none; border-radiu
 .seg { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
 .seg button { padding:10px 0; font-size:.78rem; }
 .seg button.active { background:var(--acc); color:#04140a; font-weight:600; }
-.mealhead { display:flex; flex-wrap:wrap; justify-content:space-between; margin:12px 4px 6px; font-size:.9rem; color:var(--muted); }
-.mealhead small { flex-basis:100%; }  /* macro sums on their own line under name and kcal */
+fieldset.meal { border:1.5px solid #334155; border-radius:14px; margin:0 0 14px; padding:4px 8px 2px; min-width:0; }
+fieldset.meal legend { width:100%; padding:0 6px; }
+.mealhead { display:flex; align-items:center; gap:6px; overflow:hidden; font-size:.9rem; color:var(--muted); white-space:nowrap; }
+.mealhead b { color:var(--fg); font-size:.95rem; }
+.mealhead i { flex:1; min-width:6px; border-top:1.5px solid #334155; }  /* the frame line between the legend parts */
+.mealhead small .macro { font-size:.8rem; margin:0 2px; }
 .list li > span { flex:1; min-width:0; }
 .list li select.move { flex:none; width:30px; padding:4px 0; font-size:1rem; text-align:center; color:var(--muted); background:none; border:none;
   appearance:none; -webkit-appearance:none; height:30px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20V4.5M4.5 8 8 4.5 11.5 8M16 4v15.5M12.500 16l3.500 3.500 3.500-3.500'/%3E%3C/svg%3E") center / 20px no-repeat; }
