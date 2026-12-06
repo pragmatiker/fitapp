@@ -1,5 +1,5 @@
 // Caches the app shell so it opens instantly; API calls always go to the network.
-const CACHE = "fitapp-v1";
+const CACHE = "fitapp-v2";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icons/icon.svg"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));
 self.addEventListener("activate", e => e.waitUntil(
@@ -8,7 +8,8 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith("/api/") || e.request.method !== "GET") return;
   e.respondWith(fetch(e.request).then(r => {
-    if (url.origin === location.origin) caches.open(CACHE).then(c => c.put(e.request, r.clone()));
+    // Only cache real pages, never a login redirect or an error from the proxy.
+    if (url.origin === location.origin && r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request)));
 });

@@ -29,6 +29,34 @@ The camera (barcode scanning) only works over **HTTPS**. The easiest ways:
 Then open the URL in Safari / Chrome and choose "Add to Home Screen".
 Without HTTPS everything else works; type the barcode in instead of scanning.
 
+## Login (required when it is reachable from the internet)
+
+The app has no login of its own. Anyone who can reach it can read and change your data and use your OpenAI key,
+so put a login in front of it at the reverse proxy and make sure the uvicorn port is not reachable directly.
+
+Example with [Authelia](https://www.authelia.com/) forward auth (4.38+) and Caddy:
+
+```
+fit.example.com {
+    forward_auth authelia:9091 {
+        uri /api/authz/forward-auth
+        copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+    }
+    reverse_proxy localhost:8000
+}
+```
+
+```yaml
+# Authelia configuration.yml
+access_control:
+  rules:
+    - domain: fit.example.com
+      policy: two_factor
+```
+
+When the login session expires while the app is open, the app notices (401 or a redirect on an API call) and reloads,
+so the proxy sends you to the login page. HTTP basic auth at the proxy works too.
+
 ## What works
 
 | Feature | How |
