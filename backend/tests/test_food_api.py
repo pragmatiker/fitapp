@@ -77,13 +77,14 @@ def test_open_food_facts_parsing(monkeypatch):
 
 def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch):
     calls = []
-    item = lambda n, g, k, p, c, f: nutrition.MealItem(name=n, grams=g, kcal_100g=k, protein_100g=p, carbs_100g=c, fat_100g=f)
+    item = lambda n, g, k, p, c, f, unit="g", each=1: nutrition.MealItem(
+        name=n, amount=g, unit=unit, grams_per_unit=each, kcal_100g=k, protein_100g=p, carbs_100g=c, fat_100g=f)
 
     def fake(text):
         calls.append(text)
         return nutrition.MealBreakdown(name="Hähnchen mit Reis", note="roh gewogen", items=[
             item("Hähnchenbrust", 200, 110, 23, 0, 1.5), item("Gemüse", 300, 25, 1.2, 4, 0.3),
-            item("Reis gekocht", 180, 130, 2.7, 28, 0.3), item("Olivenöl", 24, 884, 0, 0, 100)])
+            item("Reis gekocht", 180, 130, 2.7, 28, 0.3), item("Olivenöl", 2, 884, 0, 0, 100, "tbsp", 12)])   # 2 EL = 24 g, multiplied in code
     monkeypatch.setattr(nutrition, "_ask_breakdown", fake)
     nutrition._meal_cache.clear()
     first = client.post("/api/food-log/estimate", json={"text": "200g Hähnchenbrust\n2 EL Olivenöl"}).json()
@@ -91,6 +92,12 @@ def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch)
     assert first["protein_g"] == 54 and first["fat_g"] == 28
     again = client.post("/api/food-log/estimate", json={"text": " 200g  hähnchenbrust 2 el olivenöl "}).json()
     assert again == first and len(calls) == 1  # same text is answered from the cache
+
+    # a counted food is pieces x weight of one piece, not "1 g"; a stated weight ignores grams_per_unit
+    monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: nutrition.MealBreakdown(name="Brötchen", note="", items=[
+        item("Brötchen", 1, 270, 9, 53, 1.5, "piece", 60), item("Honig", 50, 304, 0, 82, 0, "g", 20)]))
+    roll = client.post("/api/food-log/estimate", json={"text": "Ein Brötchen, 50g Honig"}).json()
+    assert [i["grams"] for i in roll["items"]] == [60, 50] and roll["items"][0]["kcal"] == 162
 
     monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: 1 / 0)
     assert client.post("/api/food-log/estimate", json={"text": "etwas anderes"}).status_code == 502
