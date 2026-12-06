@@ -61,7 +61,7 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 
 | Feature | How |
 |---|---|
-| Garmin steps, calories, weight | Daily summary + weight endpoints, cached in SQLite (only today/yesterday refetched) |
+| Garmin steps, calories, weight, activities | Range endpoints, cached in SQLite: three Garmin requests at most every 15 minutes for today and yesterday, none for older days. "Aktualisieren" on the Heute tab asks Garmin right away |
 | Calorie balance | Eaten vs. Garmin total + logged strength workouts |
 | Barcode scanning | Native BarcodeDetector (Android Chrome) or ZXing (iPhone) |
 | Barcode lookup | Your own DB first, then Open Food Facts (saved for next time) |

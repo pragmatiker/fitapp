@@ -8,6 +8,7 @@ from sqlmodel import Session
 
 from app import crud
 from app.db import engine, init_db
+from app import garmin_cache
 from app.garmin_cache import load_days
 from app.models import (FoodItemCreate, FoodItemUpdate, FoodLog, FoodLogCreate, FoodLogFromBarcode, GarminDaily,
                         Intensity, LogSource, Meal, WorkoutCreate, WorkoutExerciseBase, WorkoutRead, WorkoutType)
@@ -18,6 +19,7 @@ from sqlmodel import SQLModel
 def session():
     SQLModel.metadata.drop_all(engine)
     init_db()
+    garmin_cache.reset_throttle()
     with Session(engine) as s:
         yield s
 
@@ -87,33 +89,116 @@ def test_workout_uses_garmin_weight(session):
     assert w.body_weight_kg == 75 and w.kcal == 450
 
 
-def test_garmin_cache_only_refetches_recent_days(session):
-    today = date(2026, 12, 6)
-    calls = []
+def _fetcher(calls, values=None):
+    """Fake garmin.fetch_days: records (start, end) and answers every day of the range."""
+    def fetch(start, end):
+        calls.append((start, end))
+        d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
+        base = values or {"steps": 1000, "kcal_total": 2500, "weight_kg": 80.0, "activities": []}
+        return True, {(d0 + timedelta(days=i)).isoformat(): dict(base) for i in range((d1 - d0).days + 1)}
+    return fetch
 
-    def fetch(day):
-        calls.append(day)
-        return True, {"steps": 1000, "kcal_total": 2500, "weight_kg": 80.0}
 
-    rows = load_days(session, fetch, days=30, today=today)
-    assert len(rows) == 30 and len(calls) == 30
-
-    # pretend the first load happened on each day itself + 3 days, i.e. old days are final
+def _age(session, rows, today, minutes=0):
+    """Pretend each row was fetched on its day + 3 days (so old days are final), at most `minutes` ago."""
+    newest = datetime.now(timezone.utc) - timedelta(minutes=minutes)
     for r in rows:
-        r.fetched_at = datetime.combine(min(r.day + timedelta(days=3), today), datetime.min.time(), tzinfo=timezone.utc)
+        at = datetime.combine(r.day + timedelta(days=3), datetime.min.time(), tzinfo=timezone.utc)
+        r.fetched_at = min(at, newest)
     session.commit()
+
+
+def test_garmin_cache_fetches_a_range_once_and_only_recent_days_again(session):
+    today = date.today()
+    calls = []
+    rows = load_days(session, _fetcher(calls), days=30, today=today)
+    assert len(rows) == 30
+    assert calls == [((today - timedelta(days=29)).isoformat(), today.isoformat())]  # one range, not 30 days
+
+    _age(session, rows, today, minutes=20)
     calls.clear()
-    load_days(session, fetch, days=30, today=today)
-    assert sorted(calls) == ["2026-12-05", "2026-12-06"]  # only yesterday + today
+    load_days(session, _fetcher(calls), days=30, today=today)
+    # the days fetched less than 2 days after themselves are not final yet: one range for them
+    assert calls == [((today - timedelta(days=1)).isoformat(), today.isoformat())]
 
     calls.clear()
     load_days(session, None, days=30, today=today)  # Garmin down: serve cache
     assert calls == []
 
 
-def test_garmin_errors_not_cached(session):
-    rows = load_days(session, lambda d: (False, {}), days=3, today=date(2026, 12, 6))
-    assert rows == []
+def test_garmin_cache_waits_before_asking_again(session):
+    today = date.today()
+    calls = []
+    load_days(session, _fetcher(calls), days=2, today=today)
+    load_days(session, _fetcher(calls), days=2, today=today)
+    load_days(session, _fetcher(calls), days=30, today=today)  # wider range: only the missing days
+    assert calls == [((today - timedelta(days=1)).isoformat(), today.isoformat()),
+                     ((today - timedelta(days=29)).isoformat(), (today - timedelta(days=2)).isoformat())]
+
+    calls.clear()
+    load_days(session, _fetcher(calls), days=2, today=today, force=True)  # the refresh button
+    assert calls == [((today - timedelta(days=1)).isoformat(), today.isoformat())]
+
+
+def test_garmin_cache_force_leaves_final_days_alone(session):
+    today = date.today()
+    rows = load_days(session, _fetcher([]), days=10, today=today)
+    _age(session, rows, today)
+    calls = []
+    load_days(session, _fetcher(calls), days=10, today=today, force=True)
+    assert calls == [((today - timedelta(days=1)).isoformat(), today.isoformat())]
+
+
+def test_garmin_rows_from_before_the_activity_cache_get_their_activities(session):
+    today = date.today()
+    old_day = today - timedelta(days=9)
+    session.add(GarminDaily(day=old_day, kcal_total=2500,  # final, but stored without activities
+                            fetched_at=datetime.now(timezone.utc) - timedelta(days=5)))
+    session.commit()
+    calls = []
+    rows = load_days(session, _fetcher(calls), days=10, today=today)
+    assert calls[0][0] == old_day.isoformat() and rows[0].activities == []
+    calls.clear()
+    _age(session, rows, today, minutes=20)
+    load_days(session, _fetcher(calls), days=10, today=today)
+    assert calls == [((today - timedelta(days=1)).isoformat(), today.isoformat())]
+
+
+def test_garmin_errors_not_cached_and_not_retried_at_once(session):
+    calls = []
+
+    def failing(start, end):
+        calls.append((start, end))
+        return False, {}
+
+    assert load_days(session, failing, days=3) == []
+    assert load_days(session, failing, days=3) == []
+    assert len(calls) == 1  # the second load waits instead of hitting Garmin again
+    garmin_cache.reset_throttle()
+    assert len(load_days(session, _fetcher(calls), days=3)) == 3
+
+
+def test_garmin_cache_keeps_values_a_failed_part_did_not_deliver(session):
+    today = date.today()
+    load_days(session, _fetcher([], {"steps": 1, "kcal_total": 2000, "weight_kg": 80.0,
+                                     "activities": [{"name": "Lauf"}]}), days=2, today=today)
+    # next fetch: weight and activity requests failed, so those keys are missing
+    rows = load_days(session, _fetcher([], {"steps": 5, "kcal_total": 2100}), days=2, today=today, force=True)
+    assert rows[-1].steps == 5 and rows[-1].weight_kg == 80.0 and rows[-1].activities == [{"name": "Lauf"}]
+
+
+def test_garmin_day_without_data_is_stored_empty(session):
+    today = date.today()
+    calls = []
+
+    def nothing(start, end):
+        calls.append((start, end))
+        return True, {}
+
+    rows = load_days(session, nothing, days=2, today=today)
+    assert len(rows) == 2 and rows[0].kcal_total is None
+    load_days(session, nothing, days=2, today=today)
+    assert len(calls) == 1
 
 
 def test_day_summary(session):

@@ -90,3 +90,49 @@ def test_check_reports_structure_without_values(fake):
     assert out["profile"] == {"ok": False, "http_status": None}
     assert out["fitness_age"]["age_found"] and out["fitness_age"]["shape"]["components"] == {"bmi": {"value": "float"}}
     assert "Lauf" not in str(out) and "41" not in str(out) and "27.5" not in str(out)
+
+
+# --- daily values for a range ------------------------------------------------
+def _daily(day, steps, total):
+    return {"calendarDate": day, "movement": {"steps": {"value": steps, "distanceInMeters": 800}},
+            "calories": {"burnedTotal": total, "burnedActive": 500, "burnedResting": total - 500}}
+
+
+def test_fetch_days_uses_three_requests_for_a_range(fake):
+    weight_path = f"{garmin.WEIGHT_RANGE_PATH}/2026-12-04/2026-12-06"
+    api = fake({
+        garmin.DAILY_PATH: {"data": [_daily("2026-12-04", 9000, 2600), _daily("2026-12-06", 4000, 2100)]},
+        weight_path: {"previousDateWeight": {"calendarDate": "2026-12-01", "weight": 81000},
+                      "dailyWeightSummaries": [{"summaryDate": "2026-12-05", "latestWeight": {"weight": 80500}}]},
+        garmin.ACTIVITIES_PATH: [ACTIVITY],
+    })
+    ok, days = garmin.fetch_days("2026-12-04", "2026-12-06")
+    assert ok and len(api.calls) == 3
+    assert api.calls[0] == (garmin.DAILY_PATH, {"startDate": "2026-12-04", "endDate": "2026-12-06"})
+    assert days["2026-12-04"]["steps"] == 9000 and days["2026-12-04"]["kcal_total"] == 2600
+    assert days["2026-12-05"]["kcal_total"] is None  # Garmin had no entry for this day
+    # weight: last earlier measurement until a new one, then carried forward
+    assert [days[d]["weight_kg"] for d in sorted(days)] == [81.0, 80.5, 80.5]
+    assert [a["name"] for a in days["2026-12-06"]["activities"]] == ["Lauf"] and days["2026-12-04"]["activities"] == []
+
+
+def test_fetch_days_movement_as_json_string(fake):
+    day = _daily("2026-12-06", 0, 2000)
+    day["movement"] = '{"steps": {"value": 1234}}'
+    fake({garmin.DAILY_PATH: {"data": [day]}, f"{garmin.WEIGHT_RANGE_PATH}/2026-12-06/2026-12-06": {},
+          garmin.ACTIVITIES_PATH: []})
+    assert garmin.fetch_days("2026-12-06", "2026-12-06")[1]["2026-12-06"]["steps"] == 1234
+
+
+def test_fetch_days_failed_parts_leave_keys_out(fake):
+    fake({garmin.DAILY_PATH: {"data": [_daily("2026-12-06", 100, 2000)]},
+          f"{garmin.WEIGHT_RANGE_PATH}/2026-12-06/2026-12-06": RuntimeError("boom"),
+          garmin.ACTIVITIES_PATH: RuntimeError("boom")})
+    ok, days = garmin.fetch_days("2026-12-06", "2026-12-06")
+    assert ok and "weight_kg" not in days["2026-12-06"] and "activities" not in days["2026-12-06"]
+
+
+def test_fetch_days_summary_failure(fake):
+    api = fake({garmin.DAILY_PATH: RuntimeError("boom")})
+    assert garmin.fetch_days("2026-12-06", "2026-12-06") == (False, {})
+    assert len(api.calls) == 1
