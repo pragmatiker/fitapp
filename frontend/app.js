@@ -37,9 +37,24 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   if (b.dataset.tab === "trends") loadTrends();
-  if (b.dataset.tab !== "food") stopScan();
+  if (b.dataset.tab !== "food") stopScan(); else drawMealPick();
   if (b.dataset.tab === "today") goToday();  // "Heute" always means today, whatever day was picked before
 });
+
+// ---------- meals ----------
+const MEALS = { breakfast: "Frühstück", lunch: "Mittagessen", dinner: "Abendessen", snack: "Snack" };
+const mealByTime = () => { const h = new Date().getHours() + new Date().getMinutes() / 60;
+  return h < 10 ? "breakfast" : h >= 11.5 && h < 14.5 ? "lunch" : h >= 17.5 && h < 21.5 ? "dinner" : "snack"; };
+let meal = mealByTime(), mealPicked = false;  // a manual choice sticks until the app is reloaded
+function drawMealPick() {
+  if (!mealPicked) meal = mealByTime();
+  $("#mealPick").replaceChildren(...Object.entries(MEALS).map(([k, label]) => {
+    const b = Object.assign(document.createElement("button"), { textContent: label, className: k === meal ? "active" : "" });
+    b.onclick = () => { meal = k; mealPicked = true; drawMealPick(); };
+    return b;
+  }));
+}
+drawMealPick();
 
 const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(0, 5) : null;
 
@@ -56,6 +71,33 @@ function fillList(sel, items, render, empty) {
   items.forEach(i => ul.append(render(i)));
 }
 
+// Food of the day, grouped by meal with a kcal sum per meal. Entries without a meal come last.
+function drawFood(food) {
+  const box = $("#foodGroups"); box.innerHTML = "";
+  if (!food.length) { box.innerHTML = `<ul class="list"><li class="empty">Noch nichts eingetragen</li></ul>`; return; }
+  for (const [key, label] of [...Object.entries(MEALS), [null, "Ohne Mahlzeit"]]) {
+    const items = food.filter(f => (f.meal ?? null) === key);
+    if (!items.length) continue;
+    const head = Object.assign(document.createElement("div"), { className: "mealhead" });
+    head.innerHTML = `<b>${label}</b><span>${fmt(items.reduce((a, f) => a + f.kcal, 0))} kcal</span>`;
+    const ul = Object.assign(document.createElement("ul"), { className: "list" });
+    for (const f of items) {
+      const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g · "}P ${fmt(f.protein_g)} C ${fmt(f.carbs_g)} F ${fmt(f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
+        async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); });
+      const move = Object.assign(document.createElement("select"), { className: "move", ariaLabel: "Mahlzeit ändern" });
+      move.innerHTML = `<option value="" hidden>⇅</option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+      move.onchange = async () => {
+        try { await api(`/food-log/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meal: move.value }) }); }
+        catch (e) { toast("Fehler: " + e.message); }
+        refresh();
+      };
+      el.lastChild.before(move);
+      ul.append(el);
+    }
+    box.append(head, ul);
+  }
+}
+
 async function refresh() {
   const today = iso(new Date());
   $("#dayLabel").textContent = day === today ? "Heute" : new Date(day).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" });
@@ -68,8 +110,7 @@ async function refresh() {
   $("#mP").textContent = fmt(s.intake.protein_g); $("#mC").textContent = fmt(s.intake.carbs_g); $("#mF").textContent = fmt(s.intake.fat_g);
   $("#steps").textContent = fmt(s.steps); $("#weight").textContent = s.weight_kg ? s.weight_kg.toFixed(1) : "–";
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
-  fillList("#foodList", s.food, f => li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g · "}P ${fmt(f.protein_g)} C ${fmt(f.carbs_g)} F ${fmt(f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
-    async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); }), "Noch nichts eingetragen");
+  drawFood(s.food);
   fillList("#workoutList", s.workouts, w => li(`<span>${esc(w.title)}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}${w.recorded_on_watch ? " · in Garmin enthalten" : ""}</small></span><b${w.recorded_on_watch ? ' class="muted"' : ""}>${fmt(w.kcal)} kcal</b>`,
     async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); }), "Kein Training");
   fillList("#activityList", s.activities || [], a => li(`<span>${esc(a.name || a.type)}<small>${a.duration_min} min${a.distance_km ? " · " + a.distance_km + " km" : ""}</small></span><b>${fmt(a.kcal)} kcal</b>`), "Keine (oder Garmin nicht verbunden)");
@@ -164,8 +205,8 @@ $("#ffLog").onclick = async () => {
   const grams = +$("#ffGrams").value;
   if (!(grams > 0)) { toast("Bitte die Menge in Gramm eintragen"); return; }
   try {
-    await post("/food-log/barcode", { day, barcode: currentFood.barcode, grams, eaten_at: nowTime() });
-    toast("Eingetragen ✓"); $("#foodFound").hidden = true; refresh();
+    await post("/food-log/barcode", { day, barcode: currentFood.barcode, grams, meal, eaten_at: nowTime() });
+    toast(`Eingetragen: ${MEALS[meal]} ✓`); $("#foodFound").hidden = true; refresh();
   } catch (e) { toast("Fehler: " + e.message); }
 };
 // Wrong values (Open Food Facts is crowd-sourced, the AI can misread): reopen the form with the saved values.
@@ -247,8 +288,8 @@ $("#mealEstimate").onclick = async () => {
 };
 $("#mealLog").onclick = async () => {
   const m = mealEstimate;
-  await post("/food-log", { day, name: m.name, grams: m.grams || null, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g, note: m.note, source: "ai_text", eaten_at: nowTime() });
-  toast("Eingetragen ✓"); $("#mealResult").hidden = true; $("#mealText").value = ""; refresh();
+  await post("/food-log", { day, name: m.name, grams: m.grams || null, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g, note: m.note, source: "ai_text", meal, eaten_at: nowTime() });
+  toast(`Eingetragen: ${MEALS[meal]} ✓`); $("#mealResult").hidden = true; $("#mealText").value = ""; refresh();
 };
 
 // ---------- workouts ----------

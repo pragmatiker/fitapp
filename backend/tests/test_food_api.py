@@ -101,3 +101,17 @@ def test_app_shell_must_be_revalidated(client):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
     again = client.get("/app.js", headers={"If-None-Match": r.headers["etag"]})
     assert again.status_code == 304
+
+
+def test_meal_is_stored_and_can_be_changed(client):
+    base = {"day": "2026-12-06", "name": "Honig", "kcal": 152}
+    e = client.post("/api/food-log", json={**base, "meal": "breakfast"}).json()
+    assert e["meal"] == "breakfast"
+    assert client.patch(f"/api/food-log/{e['id']}", json={"meal": "snack"}).json()["meal"] == "snack"
+    assert client.patch(f"/api/food-log/{e['id']}", json={"meal": None}).json()["meal"] is None
+    assert client.patch(f"/api/food-log/{e['id']}", json={"meal": "brunch"}).status_code == 422
+    assert client.patch("/api/food-log/999", json={"meal": "snack"}).status_code == 404
+    client.post("/api/foods", json={"barcode": "1234", "name": "Skyr", "kcal_100g": 63})
+    b = client.post("/api/food-log/barcode", json={"day": "2026-12-06", "barcode": "1234", "grams": 150, "meal": "dinner"})
+    assert b.json()["meal"] == "dinner"
+    assert [f["meal"] for f in client.get("/api/summary?date=2026-12-06").json()["food"]] == [None, "dinner"]

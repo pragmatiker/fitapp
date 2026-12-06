@@ -37,7 +37,7 @@
         <div><b id="garminActive">–</b><small>aktiv kcal</small></div>
       </div>
       <h2>Essen</h2>
-      <ul id="foodList" class="list"></ul>
+      <div id="foodGroups"></div>
       <h2>Training</h2>
       <ul id="workoutList" class="list"></ul>
       <h2>Garmin-Aktivitäten</h2>
@@ -46,6 +46,10 @@
 
     <!-- FOOD -->
     <section id="tab-food" class="tab">
+      <div class="card">
+        <h2>Mahlzeit</h2>
+        <div id="mealPick" class="seg"></div>
+      </div>
       <div class="card">
         <h2>Barcode scannen</h2>
         <video id="scanVideo" playsinline muted hidden></video>

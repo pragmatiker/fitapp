@@ -7,7 +7,7 @@ from sqlmodel import Session
 
 from .. import crud, nutrition
 from ..db import get_session
-from ..models import FoodLogCreate, FoodLogFromBarcode, FoodLogRead
+from ..models import FoodLogCreate, FoodLogFromBarcode, FoodLogRead, FoodLogUpdate
 from .deps import http_errors
 
 router = APIRouter(prefix="/food-log", tags=["food log"])
@@ -42,6 +42,13 @@ def estimate(body: MealText):
     if est is None:
         raise HTTPException(502, "AI unavailable (OPENAI_API_KEY missing?)")
     return est
+
+
+@router.patch("/{entry_id}", response_model=FoodLogRead)
+def update(entry_id: int, data: FoodLogUpdate, session: Session = Depends(get_session)):
+    """Move an entry to another meal."""
+    with http_errors():
+        return crud.update_food_log(session, entry_id, data)
 
 
 @router.delete("/{entry_id}", status_code=204)

@@ -143,6 +143,11 @@ class FoodLogFromBarcode(SQLModel):
     note: str | None = None
 
 
+class FoodLogUpdate(SQLModel):
+    """Move an entry to another meal (None = no meal)."""
+    meal: Meal | None = None
+
+
 class FoodLogRead(FoodLogBase):
     id: int
     food_item_id: int | None
