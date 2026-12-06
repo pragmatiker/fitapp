@@ -64,7 +64,7 @@ const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(
 // Macro values in words and in the ring colours, same order as the rings. Returns HTML.
 const MACRO_COLOURS = { carbs: "#14b8a6", fat: "#a855f7", protein: "#f59e0b" };
 const macros = (p, c, f) => [["Carbs", c, "carbs"], ["Fett", f, "fat"], ["Protein", p, "protein"]]
-  .map(([label, v, k]) => `<span class="macro" style="color:${MACRO_COLOURS[k]}">${label} ${fmt(v)} g</span>`).join(" ");
+  .map(([label, v, k]) => `<span class="macro"><span style="color:${MACRO_COLOURS[k]}">${label}:</span> ${fmt(v)} g</span>`).join(" ");
 const RINGS = [  // key in summary.intake, key in goals, label, unit, colour
   ["kcal", "kcal_target", "Kalorien", "kcal", "#22c55e"], ["carbs_g", "carbs_g", "Carbs", "g", MACRO_COLOURS.carbs],
   ["fat_g", "fat_g", "Fett", "g", MACRO_COLOURS.fat], ["protein_g", "protein_g", "Protein", "g", MACRO_COLOURS.protein]];
@@ -175,9 +175,11 @@ function drawFood(food) {
   for (const [key, label] of [...Object.entries(MEALS), [null, "Ohne Mahlzeit"]]) {
     const items = food.filter(f => (f.meal ?? null) === key);
     if (!items.length) continue;
-    const head = Object.assign(document.createElement("div"), { className: "mealhead" });
+    // A frame per meal; its top edge is the legend: name and kcal with the frame line drawn between them. Macro sums are the first line inside.
+    const group = Object.assign(document.createElement("fieldset"), { className: "meal" });
     const sum = k => items.reduce((a, f) => a + (f[k] || 0), 0);
-    head.innerHTML = `<b>${label}</b><span>${fmt(sum("kcal"))} kcal</span><small>${macros(sum("protein_g"), sum("carbs_g"), sum("fat_g"))}</small>`;
+    group.innerHTML = `<legend><div class="mealhead"><b>${label}</b><i></i><span>${fmt(sum("kcal"))} kcal</span></div></legend>
+      <small class="mealmacros">${macros(sum("protein_g"), sum("carbs_g"), sum("fat_g"))}</small>`;
     const ul = Object.assign(document.createElement("ul"), { className: "list" });
     for (const f of items) {
       const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g<br>"}${macros(f.protein_g, f.carbs_g, f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
@@ -192,7 +194,7 @@ function drawFood(food) {
       el.lastChild.before(move);
       ul.append(el);
     }
-    box.append(head, ul);
+    group.append(ul); box.append(group);
   }
 }
 
