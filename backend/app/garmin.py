@@ -123,9 +123,9 @@ def fetch_day(day_str: str) -> tuple[bool, dict]:
 
 # --- Activities and age -----------------------------------------------------
 # Paths and query parameters follow Garmin's own client (garmin_personal_api.client).
-# The activity list is confirmed with real data. The fitness age field name (chronologicalAge)
-# is the one the Garmin Connect web app uses and is not yet confirmed;
-# GET /api/garmin/check shows the real structure without any values.
+# The activity list is confirmed with real data. Garmin's OpenAPI document (Swagger docs) defines
+# FitnessAgeDTO.chronologicalAge as "the user's actual age"; it is nullable.
+# GET /api/garmin/check shows the real structure of the answers without any values.
 ACTIVITIES_PATH = "/activitylist-service/activities/search/activities"
 PROFILE_PATH = "/userprofile-service/userprofile/settings"
 FITNESS_AGE_PATH = "/fitnessage-service/fitnessage/v2"

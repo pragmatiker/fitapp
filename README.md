@@ -72,7 +72,7 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 
 ## Not verified yet
 - Age: Garmin's profile settings carry no birth date, so `garmin.fetch_profile` reads the age from Garmin's fitness age
-  endpoint. Its field name is not confirmed with a real key yet. Open `/api/garmin/check` on the running app: it shows status
+  endpoint (`chronologicalAge` in Garmin's API docs), not yet seen with a real key. Open `/api/garmin/check` on the running app: it shows status
   and field names only, no values, so the output is safe to share. The cardio list is confirmed with real data.
 - The Open Food Facts lookup and the AI calls were tested with mocked responses only.
 
