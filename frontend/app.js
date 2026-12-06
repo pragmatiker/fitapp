@@ -65,7 +65,7 @@ drawMealPick();
 
 const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(0, 5) : null;
 
-// ---------- goals: rings on the Heute tab and the Ziele form ----------
+// ---------- goals: rings on the Heute tab and the goals form on the Settings tab ----------
 // Macro values in words and in the ring colours, same order as the rings. Returns HTML.
 const MACRO_COLOURS = { carbs: "#14b8a6", fat: "#a855f7", protein: "#f59e0b" };
 const macros = (p, c, f) => [["Carbs", c, "carbs"], ["Fett", f, "fat"], ["Protein", p, "protein"]]
@@ -129,7 +129,7 @@ $("#goalsForm").onsubmit = async e => {
   } catch (err) { toast("Fehler: " + err.message); }
 };
 
-// ---------- API keys (Ziele tab): write-only, the server never sends a key back ----------
+// ---------- API keys (Settings tab): write-only, the server never sends a key back ----------
 const keyForm = name => $(`.keyform[data-key="${name}"]`);
 function drawKey(name, k) {
   const f = keyForm(name), end = k.last4 ? ` · endet auf ${k.last4}` : "";
