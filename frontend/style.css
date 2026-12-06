@@ -43,8 +43,17 @@ fieldset.meal legend { width:100%; padding:0 6px; }
 /* Macros of an entry: a second line across the whole row, so name, kcal and buttons cannot squeeze it into wrapping. */
 .list li { flex-wrap:wrap; } .list li > b { white-space:nowrap; }
 .list li > .rowmacros { order:9; flex-basis:100%; margin-top:-4px; }
-.list li select.move { flex:none; width:30px; padding:4px 0; font-size:1rem; text-align:center; color:var(--muted); background:none; border:none;
-  appearance:none; -webkit-appearance:none; height:30px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20V4.5M4.5 8 8 4.5 11.5 8M16 4v15.5M12.500 16l3.500 3.500 3.500-3.500'/%3E%3C/svg%3E") center / 20px no-repeat; }
+.list li select.move { flex:none; width:40px; padding:4px 0; font-size:1rem; text-align:center; color:var(--muted); background:none; border:none;
+  appearance:none; -webkit-appearance:none; height:36px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20V4.5M4.5 8 8 4.5 11.5 8M16 4v15.5M12.500 16l3.500 3.500 3.500-3.500'/%3E%3C/svg%3E") center / 24px no-repeat; }
+/* swipe left to delete (app.js swipeToDelete): the red area follows the row in from the right */
+#foodGroups .list { overflow:hidden; border-radius:10px; }
+#foodGroups .list li { position:relative; touch-action:pan-y; transition:transform .2s; }
+#foodGroups .list li::after { content:"Löschen"; position:absolute; left:calc(100% + 6px); top:0; bottom:0; width:100vw; display:flex;
+  align-items:center; padding-left:14px; border-radius:10px 0 0 10px; background:var(--red); color:#fff; font-weight:600; opacity:.55; }
+#foodGroups .list li.armed::after { opacity:1; }
+.swipehint { display:none; text-align:center; margin:-6px 0 12px; }
+@media (hover:none) and (pointer:coarse) { #foodGroups .list li .del { display:none; } .swipehint { display:block; } }
+#toast button { margin-left:12px; padding:4px 10px; background:none; border:1px solid var(--muted); border-radius:8px; color:var(--fg); font-weight:600; }
 .grid3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:0 8px; }
 .rings { display:grid; grid-template-columns:repeat(4,1fr); gap:4px; text-align:center; }
 .ring svg { width:100%; max-width:92px; display:block; margin:2px auto; }
@@ -64,7 +73,7 @@ nav button { flex:1; background:none; border-radius:0; padding:8px 0; font-size:
 nav button .icon { width:24px; height:24px; display:block; margin:0 auto 2px; }
 nav button span { display:block; font-size:.7rem; } nav button.active { opacity:1; color:var(--acc); }
 #toast { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#243041; padding:10px 16px;
-  border-radius:10px; z-index:10; }
+  border-radius:10px; z-index:10; display:flex; align-items:center; width:max-content; max-width:calc(100vw - 24px); }
 .pos { color:var(--red); } .neg { color:var(--acc); }
 .exrow { display:grid; grid-template-columns:2fr 1fr 1fr 1fr auto; gap:6px; margin-bottom:6px; }
 .exrow input { padding:8px; }
