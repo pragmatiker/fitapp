@@ -37,7 +37,8 @@ fieldset.meal legend { width:100%; padding:0 6px; }
 .mealhead { display:flex; align-items:center; gap:6px; overflow:hidden; font-size:.9rem; color:var(--muted); white-space:nowrap; }
 .mealhead b { color:var(--fg); font-size:.95rem; }
 .mealhead i { flex:1; min-width:6px; border-top:1.5px solid #334155; }  /* the frame line between the legend parts */
-.mealmacros { margin:0 8px 8px; }
+.mealmacros { margin:0 6px 8px; text-align:right; }  /* sums sit under the meal's kcal, apart from the left-aligned entries */
+.mealmacros .macro { margin:0 0 0 6px; }
 .list li > span { flex:1; min-width:0; }
 /* Macros of an entry: a second line across the whole row, so name, kcal and buttons cannot squeeze it into wrapping. */
 .list li { flex-wrap:wrap; } .list li > b { white-space:nowrap; }
