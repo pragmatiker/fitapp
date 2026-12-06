@@ -35,6 +35,7 @@ let day = iso(new Date());
 const shiftDay = n => { const d = new Date(day); d.setDate(d.getDate() + n); day = iso(d); refresh(); };
 const goToday = () => { const t = iso(new Date()); if (day !== t) { day = t; refresh(); } };
 $("#dayLabel").onclick = goToday;
+$("#foodDayShow").onclick = () => showDay();
 $("#prevDay").onclick = () => shiftDay(-1);
 $("#nextDay").onclick = () => { if (day < iso(new Date())) shiftDay(1); };
 
@@ -45,8 +46,12 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.tab === "trends") loadTrends();
   if (b.dataset.tab === "goals") { loadGoals(); loadKeys(); }
   if (b.dataset.tab !== "food") stopScan(); else { drawMealPick(); loadTemplates(); }
-  if (b.dataset.tab === "today") goToday();  // "Heute" always means today, whatever day was picked before
+  if (b.dataset.tab === "today" && !keepDay) goToday();  // "Heute" always means today, whatever day was picked before
 });
+// The way back to a day picked with the arrows: opens the day view without the jump to today.
+let keepDay = false;
+const showDay = () => { keepDay = true; openTab("today"); keepDay = false; };
+const logged = () => toast(`Eingetragen: ${MEALS[meal]} ✓`, { label: "Anzeigen", run: showDay });
 
 // ---------- meals ----------
 const MEALS = { breakfast: "Frühstück", lunch: "Mittagessen", dinner: "Abendessen", snack: "Snack" };
@@ -337,6 +342,7 @@ $("#garminRefresh").onclick = async e => {
 async function refresh(askGarmin = false) {
   const today = iso(new Date());
   $("#dayLabel").textContent = day === today ? "Heute" : new Date(day).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" });
+  $("#foodDay").hidden = day === today; $("#foodDayName").textContent = $("#dayLabel").textContent;
   let s;
   try { s = await api(`/summary?date=${day}${askGarmin === true ? "&refresh=true" : ""}`); } catch (e) { toast("Fehler: " + e.message); return; }
   $("#garminSync").textContent = s.garmin_synced_at
@@ -447,7 +453,7 @@ $("#ffLog").onclick = async () => {
   if (!(grams > 0)) { toast("Bitte die Menge in Gramm eintragen"); return; }
   try {
     await post("/food-log/barcode", { day, barcode: currentFood.barcode, grams, meal, eaten_at: nowTime() });
-    toast(`Eingetragen: ${MEALS[meal]} ✓`); $("#foodFound").hidden = true; refresh();
+    logged(); $("#foodFound").hidden = true; refresh();
   } catch (e) { toast("Fehler: " + e.message); }
 };
 // Wrong values (Open Food Facts is crowd-sourced, the AI can misread): reopen the form with the saved values.
@@ -530,7 +536,7 @@ $("#mealEstimate").onclick = async () => {
 $("#mealLog").onclick = async () => {
   const m = mealEstimate;
   await post("/food-log", { day, name: m.name, grams: m.grams || null, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g, note: m.note, source: "ai_text", meal, eaten_at: nowTime() });
-  toast(`Eingetragen: ${MEALS[meal]} ✓`); $("#mealResult").hidden = true; $("#mealText").value = ""; refresh();
+  logged(); $("#mealResult").hidden = true; $("#mealText").value = ""; refresh();
 };
 
 // ---------- workouts ----------
