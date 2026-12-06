@@ -239,14 +239,15 @@ $("#mealEstimate").onclick = async () => {
   $("#mealEstimate").disabled = true; $("#mealEstimate").textContent = "KI schätzt…";
   try {
     mealEstimate = await post("/food-log/estimate", { text });
-    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${mealEstimate.kcal} kcal · P ${mealEstimate.protein_g} · C ${mealEstimate.carbs_g} · F ${mealEstimate.fat_g}<br><small>${esc(mealEstimate.note)}</small>`;
+    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${mealEstimate.kcal} kcal · P ${mealEstimate.protein_g} · C ${mealEstimate.carbs_g} · F ${mealEstimate.fat_g}<br><small>${esc(mealEstimate.note)}</small>`
+      + `<ul class="list">${(mealEstimate.items || []).map(i => `<li><span>${esc(i.name)}<small>${fmt(i.grams)} g · P ${fmt(i.protein_g)} C ${fmt(i.carbs_g)} F ${fmt(i.fat_g)}</small></span><b>${fmt(i.kcal)} kcal</b></li>`).join("")}</ul>`;
     $("#mealResult").hidden = false;
   } catch (e) { toast("KI nicht erreichbar: " + e.message); }
   $("#mealEstimate").disabled = false; $("#mealEstimate").textContent = "Schätzen";
 };
 $("#mealLog").onclick = async () => {
   const m = mealEstimate;
-  await post("/food-log", { day, name: m.name, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g, note: m.note, source: "ai_text", eaten_at: nowTime() });
+  await post("/food-log", { day, name: m.name, grams: m.grams || null, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g, note: m.note, source: "ai_text", eaten_at: nowTime() });
   toast("Eingetragen ✓"); $("#mealResult").hidden = true; $("#mealText").value = ""; refresh();
 };
 

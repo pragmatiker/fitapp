@@ -73,3 +73,24 @@ def test_open_food_facts_parsing(monkeypatch):
     food = openfoodfacts.lookup("123")
     assert food["name"] == "Quark" and food["brand"] == "Milbona" and food["kcal_100g"] == 66.9  # kJ converted
     assert food["protein_100g"] == 12 and food["fat_100g"] == 0 and food["serving_g"] is None
+
+
+def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch):
+    calls = []
+    item = lambda n, g, k, p, c, f: nutrition.MealItem(name=n, grams=g, kcal_100g=k, protein_100g=p, carbs_100g=c, fat_100g=f)
+
+    def fake(text):
+        calls.append(text)
+        return nutrition.MealBreakdown(name="Hähnchen mit Reis", note="roh gewogen", items=[
+            item("Hähnchenbrust", 200, 110, 23, 0, 1.5), item("Gemüse", 300, 25, 1.2, 4, 0.3),
+            item("Reis gekocht", 180, 130, 2.7, 28, 0.3), item("Olivenöl", 24, 884, 0, 0, 100)])
+    monkeypatch.setattr(nutrition, "_ask_breakdown", fake)
+    nutrition._meal_cache.clear()
+    first = client.post("/api/food-log/estimate", json={"text": "200g Hähnchenbrust\n2 EL Olivenöl"}).json()
+    assert first["kcal"] == 220 + 75 + 234 + 212 and first["grams"] == 704 and len(first["items"]) == 4
+    assert first["protein_g"] == 54 and first["fat_g"] == 28
+    again = client.post("/api/food-log/estimate", json={"text": " 200g  hähnchenbrust 2 el olivenöl "}).json()
+    assert again == first and len(calls) == 1  # same text is answered from the cache
+
+    monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: 1 / 0)
+    assert client.post("/api/food-log/estimate", json={"text": "etwas anderes"}).status_code == 502
