@@ -180,6 +180,9 @@ class WorkoutBase(SQLModel):
     intensity: Intensity = Intensity.moderate
     duration_min: float = Field(gt=0)
     body_weight_kg: float | None = Field(default=None, gt=0)
+    # Also recorded as an activity on the watch: its kcal are already in the Garmin total,
+    # so the session is kept as a log entry but left out of the calorie balance.
+    recorded_on_watch: bool = False
     note: str | None = None
 
 
@@ -229,7 +232,7 @@ class DaySummary(SQLModel):
     carbs_g: float = 0
     fat_g: float = 0
     kcal_garmin: float | None = None
-    kcal_strength: float = 0
+    kcal_strength: float = 0   # logged sessions that are not already in the Garmin total
     steps: int | None = None
     weight_kg: float | None = None
     balance: float | None = None   # kcal_in - kcal_garmin - kcal_strength; negative = deficit

@@ -69,7 +69,7 @@ async function refresh() {
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
   fillList("#foodList", s.food, f => li(`<span>${f.name}<small>${fmt(f.grams)} g · P ${fmt(f.protein_g)} C ${fmt(f.carbs_g)} F ${fmt(f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
     async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); }), "Noch nichts eingetragen");
-  fillList("#workoutList", s.workouts, w => li(`<span>${w.title}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + w.exercises.map(x => x.exercise).join(", ") : ""}</small></span><b>${fmt(w.kcal)} kcal</b>`,
+  fillList("#workoutList", s.workouts, w => li(`<span>${w.title}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + w.exercises.map(x => x.exercise).join(", ") : ""}${w.recorded_on_watch ? " · in Garmin enthalten" : ""}</small></span><b${w.recorded_on_watch ? ' class="muted"' : ""}>${fmt(w.kcal)} kcal</b>`,
     async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); }), "Kein Training");
   fillList("#activityList", s.activities || [], a => li(`<span>${a.name || a.type}<small>${a.duration_min} min${a.distance_km ? " · " + a.distance_km + " km" : ""}</small></span><b>${fmt(a.kcal)} kcal</b>`), "Keine (oder Garmin nicht verbunden)");
 }
@@ -212,11 +212,21 @@ $("#workoutForm").onsubmit = async e => {
   }).filter(o => o.exercise);
   try {
     const w = await post("/workouts", { day, title: f.title || f.workout_type, workout_type: f.workout_type, intensity: f.intensity,
-      duration_min: +f.duration_min, kcal: f.kcal === "" ? null : +f.kcal, note: f.note || null, exercises });
-    $("#workoutResult").textContent = `Gespeichert: ${w.kcal_is_manual ? "" : "ca. "}${fmt(w.kcal)} kcal`;
+      duration_min: +f.duration_min, kcal: f.kcal === "" ? null : +f.kcal, recorded_on_watch: !!f.recorded_on_watch, note: f.note || null, exercises });
+    $("#workoutResult").textContent = `Gespeichert: ${w.kcal_is_manual ? "" : "ca. "}${fmt(w.kcal)} kcal${w.recorded_on_watch ? " (in Garmin enthalten, zählt nicht extra)" : ""}`;
     e.target.reset(); $("#exercises").innerHTML = ""; refresh();
   } catch (err) { $("#workoutResult").textContent = "Fehler: " + err.message; }
 };
+
+// Age and weight from Garmin, shown under the form. The estimate uses the weight.
+async function loadProfile() {
+  let p;
+  try { p = await api("/profile"); } catch { return; }
+  const parts = [];
+  if (p.weight_kg) parts.push(`${p.weight_kg.toLocaleString("de-DE", { maximumFractionDigits: 1 })} kg`);
+  if (p.age != null) parts.push(`${p.age} Jahre`);
+  $("#profileLine").textContent = parts.length ? `Garmin-Profil: ${parts.join(" · ")}. Die kcal-Schätzung rechnet mit dem Gewicht.` : "";
+}
 
 // ---------- trends ----------
 const charts = {};
@@ -238,3 +248,4 @@ async function loadTrends() {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 refresh();
+loadProfile();

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import date
 from functools import lru_cache
 from typing import Any, Callable
@@ -120,26 +121,34 @@ def fetch_day(day_str: str) -> tuple[bool, dict]:
     }
 
 
-# --- Not yet verified against the Personal API (see README) -----------------
+# --- Activities and profile -------------------------------------------------
+# Paths and query parameters follow Garmin's own client (garmin_personal_api.client:
+# search_activities, get_user_profile_settings). The response field names are the ones the
+# Garmin Connect web app uses and are not yet confirmed with a real Personal API response;
+# GET /api/garmin/check shows the real shape without any values.
+ACTIVITIES_PATH = "/activitylist-service/activities/search/activities"
+PROFILE_PATH = "/userprofile-service/userprofile/settings"
+PROFILE_TTL_S = 24 * 3600
+_profile_cache: tuple[float, dict] | None = None
 
-def fetch_activities(start: str, end: str, limit: int = 50) -> list[dict]:
-    """Cardio/other activities between two dates. Endpoint unverified for the Personal API."""
-    api = get_api()
-    if not api:
-        return []
-    ok, resp = safe_api_call(
-        api.get,
-        f"/activitylist-service/activities/search/activities?startDate={start}&endDate={end}&limit={limit}",
-    )
-    if not ok or not isinstance(resp, list):
-        log.info("activity list not available: %s", resp)
-        return []
+
+def _items(resp: Any) -> list[dict] | None:
+    """The list inside a response that is either a bare list or an object wrapping one."""
+    if isinstance(resp, dict):
+        resp = next((resp[k] for k in ("data", "activities", "activityList") if isinstance(resp.get(k), list)), None)
+    if not isinstance(resp, list):
+        return None
+    return [x for x in resp if isinstance(x, dict)]
+
+
+def parse_activities(resp: Any) -> list[dict]:
     out = []
-    for a in resp:
+    for a in _items(resp) or []:
+        type_ = a.get("activityType")
         out.append({
             "garmin_id": a.get("activityId"),
             "name": a.get("activityName"),
-            "type": (a.get("activityType") or {}).get("typeKey"),
+            "type": type_.get("typeKey") if isinstance(type_, dict) else type_,
             "start": a.get("startTimeLocal"),
             "duration_min": round((a.get("duration") or 0) / 60, 1),
             "distance_km": round((a.get("distance") or 0) / 1000, 2),
@@ -149,19 +158,85 @@ def fetch_activities(start: str, end: str, limit: int = 50) -> list[dict]:
     return out
 
 
+def fetch_activities(start: str, end: str, limit: int = 50) -> list[dict]:
+    """Cardio/other activities recorded between two dates (inclusive)."""
+    api = get_api()
+    if not api:
+        return []
+    ok, resp = safe_api_call(api.get, ACTIVITIES_PATH,
+                             params={"start": 0, "limit": limit, "startDate": start, "endDate": end})
+    if not ok or _items(resp) is None:
+        log.info("activity list not available: %s", resp if not ok else type(resp).__name__)
+        return []
+    return parse_activities(resp)
+
+
+def parse_profile(resp: Any, today: date | None = None) -> dict:
+    """Birth date, age, height and gender from the profile settings response."""
+    if not isinstance(resp, dict):
+        return {}
+    data = resp.get("userData") if isinstance(resp.get("userData"), dict) else resp
+    birth, age = data.get("birthDate"), None
+    try:
+        b = date.fromisoformat(str(birth)[:10])
+        t = today or date.today()
+        age = t.year - b.year - ((t.month, t.day) < (b.month, b.day))
+    except ValueError:
+        birth = None
+    return {"birth_date": birth, "age": age, "height_cm": data.get("height"), "gender": data.get("gender")}
+
+
 def fetch_profile() -> dict:
-    """Birth date / age from user settings. Endpoint unverified for the Personal API."""
+    """Profile from Garmin. A successful answer is kept for a day, since it hardly ever changes."""
+    global _profile_cache
+    if _profile_cache and time.monotonic() - _profile_cache[0] < PROFILE_TTL_S:
+        return _profile_cache[1]
     api = get_api()
     if not api:
         return {}
-    ok, resp = safe_api_call(api.get, "/userprofile-service/userprofile/user-settings")
-    if not ok or not isinstance(resp, dict):
+    ok, resp = safe_api_call(api.get, PROFILE_PATH)
+    if not ok:
+        log.info("profile not available: %s", resp)
         return {}
-    data = resp.get("userData") or {}
-    birth = data.get("birthDate")
-    age = None
-    if birth:
-        b = date.fromisoformat(birth[:10])
-        t = date.today()
-        age = t.year - b.year - ((t.month, t.day) < (b.month, b.day))
-    return {"birth_date": birth, "age": age, "height_cm": data.get("height"), "gender": data.get("gender")}
+    profile = parse_profile(resp)
+    if profile.get("age") is not None:
+        _profile_cache = (time.monotonic(), profile)
+    return profile
+
+
+def _shape(resp: Any) -> dict:
+    """Structure of a response (types and field names only, never values)."""
+    items = _items(resp)
+    shape: dict[str, Any] = {"type": type(resp).__name__}
+    if isinstance(resp, dict):
+        shape["keys"] = sorted(resp)
+        if isinstance(resp.get("userData"), dict):
+            shape["userData_keys"] = sorted(resp["userData"])
+    if items is not None:
+        shape["count"] = len(items)
+        if items:
+            shape["item_keys"] = sorted(items[0])
+    return shape
+
+
+def check(start: str, end: str) -> dict:
+    """Call the activity and profile endpoints once and report status and structure, without values.
+
+    Meant for verifying the endpoints with a real key: the output is safe to share.
+    """
+    api = get_api()
+    if not api:
+        return {"connected": False}
+    out: dict[str, Any] = {"connected": True}
+    ok, resp = safe_api_call(api.get, ACTIVITIES_PATH,
+                             params={"start": 0, "limit": 20, "startDate": start, "endDate": end})
+    out["activities"] = {"ok": True, **_shape(resp)} if ok else {"ok": False, "http_status": resp["http_status"]}
+    if ok:
+        parsed = parse_activities(resp)
+        # which of our fields came out filled for the first activity
+        out["activities"]["fields_found"] = sorted(k for k, v in parsed[0].items() if v) if parsed else []
+    ok, resp = safe_api_call(api.get, PROFILE_PATH)
+    out["profile"] = {"ok": True, **_shape(resp)} if ok else {"ok": False, "http_status": resp["http_status"]}
+    if ok:
+        out["profile"]["fields_found"] = sorted(k for k, v in parse_profile(resp).items() if v is not None)
+    return out
