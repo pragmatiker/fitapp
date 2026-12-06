@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -30,11 +31,21 @@ def _openai():
 
 class MealItem(BaseModel):
     name: str = Field(description="Ingredient, in the user's language")
-    grams: float = Field(description="Weight in grams: exactly as the user wrote it, otherwise a realistic portion")
+    # Amount and unit are asked for separately and multiplied in code. With a single "grams" field the model
+    # copied counts into it: "Ein Brötchen" came back as 1 g.
+    amount: float = Field(description="The number the user wrote for this ingredient (ein/eine/a = 1); 1 if none")
+    unit: Literal["g", "ml", "piece", "tbsp", "tsp", "portion"] = Field(
+        description="What the amount counts. 'g' or 'ml' only if the user wrote a weight or volume; a counted food "
+                    "(Brötchen, Ei, Scheibe, Apfel, Glas, Dose) is 'piece'; no amount at all is 'portion'")
+    grams_per_unit: float = Field(description="Realistic weight in grams of ONE such unit; 1 for 'g'")
     kcal_100g: float = Field(description="Typical food-table value per 100 g, for the state the weight refers to")
     protein_100g: float
     carbs_100g: float
     fat_100g: float
+
+    @property
+    def grams(self) -> float:
+        return self.amount * (1 if self.unit == "g" else self.grams_per_unit)   # a stated weight is never changed
 
 
 class MealBreakdown(BaseModel):
@@ -82,15 +93,20 @@ class LabelReading(BaseModel):
 
 MEAL_PROMPT = (
     "You are a precise nutritionist. Split the described meal into its ingredients. For each ingredient give the "
-    "weight in grams and typical food-composition-table values per 100 g (kcal, protein, carbs, fat). "
-    "Do NOT compute totals.\n"
+    "amount, its unit, the weight of one unit in grams, and typical food-composition-table values per 100 g "
+    "(kcal, protein, carbs, fat). Do NOT compute totals or multiply amount by weight.\n"
     "Rules, so that the same text always gives the same answer:\n"
-    "- A weight the user states is used exactly, never changed.\n"
+    "- A weight the user states is used exactly, never changed: amount as written, unit 'g', grams_per_unit 1.\n"
+    "- A number without a weight unit is a COUNT, never grams: 'Ein Brötchen' is amount 1, unit 'piece', "
+    "grams_per_unit 60; '2 Eier' is amount 2, unit 'piece', grams_per_unit 60; '1 Scheibe Käse' is amount 1, "
+    "unit 'piece', grams_per_unit 25. Use the typical weight of one piece of that food.\n"
+    "- ml: grams_per_unit is the density (1 for water, milk, juice; 0.92 for oil).\n"
     "- A stated weight refers to the food as described: 'gekocht'/'cooked' means cooked weight and cooked values. "
     "Without such a word, meat, fish, rice, pasta and vegetables are raw weight with raw values.\n"
     "- A group with one weight, e.g. '300g Gemüse (Tomate, Zucchini)', is ONE item with the average values of the mix.\n"
-    "- Spoons: 1 EL / tbsp = 12 g oil or butter, 15 g other foods; 1 TL / tsp = 4 g oil, 5 g other foods.\n"
-    "- Without any amount, assume one standard adult portion and say so in the note.\n"
+    "- Spoons: unit 'tbsp' (EL) with grams_per_unit 12 for oil or butter and 15 for other foods; unit 'tsp' (TL) "
+    "with 4 for oil and 5 for other foods.\n"
+    "- Without any amount: amount 1, unit 'portion', grams_per_unit = one standard adult portion; say so in the note.\n"
     "- Do not add ingredients the user did not mention.\n"
     "The user may write German. Answer names and note in the user's language."
 )
