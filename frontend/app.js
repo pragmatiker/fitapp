@@ -64,7 +64,7 @@ const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(
 // Macro values in words and in the ring colours, same order as the rings. Returns HTML.
 const MACRO_COLOURS = { carbs: "#14b8a6", fat: "#a855f7", protein: "#f59e0b" };
 const macros = (p, c, f) => [["Carbs", c, "carbs"], ["Fett", f, "fat"], ["Protein", p, "protein"]]
-  .map(([label, v, k]) => `<span class="macro"><span style="color:${MACRO_COLOURS[k]}">${label}:</span> ${fmt(v)} g</span>`).join(" ");
+  .map(([label, v, k]) => `<span class="macro"><i class="dot" style="background:${MACRO_COLOURS[k]}"></i>${label} <b>${fmt(v)} g</b></span>`).join(" ");
 const RINGS = [  // key in summary.intake, key in goals, label, unit, colour
   ["kcal", "kcal_target", "Kalorien", "kcal", "#22c55e"], ["carbs_g", "carbs_g", "Carbs", "g", MACRO_COLOURS.carbs],
   ["fat_g", "fat_g", "Fett", "g", MACRO_COLOURS.fat], ["protein_g", "protein_g", "Protein", "g", MACRO_COLOURS.protein]];
@@ -380,7 +380,7 @@ $("#mealEstimate").onclick = async () => {
   $("#mealEstimate").disabled = true; $("#mealEstimate").textContent = "KI schätzt…";
   try {
     mealEstimate = await post("/food-log/estimate", { text });
-    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${fmt(mealEstimate.kcal)} kcal<br>${macros(mealEstimate.protein_g, mealEstimate.carbs_g, mealEstimate.fat_g)}<br><small>${esc(mealEstimate.note)}</small>`
+    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${fmt(mealEstimate.kcal)} kcal<small>${macros(mealEstimate.protein_g, mealEstimate.carbs_g, mealEstimate.fat_g)}</small><small>${esc(mealEstimate.note)}</small>`
       + `<ul class="list">${(mealEstimate.items || []).map(i => `<li><span>${esc(i.name)}<small>${fmt(i.grams)} g</small></span><b>${fmt(i.kcal)} kcal</b><small class="rowmacros">${macros(i.protein_g, i.carbs_g, i.fat_g)}</small></li>`).join("")}</ul>`;
     $("#mealResult").hidden = false;
   } catch (e) { toast("KI nicht erreichbar: " + e.message); }
