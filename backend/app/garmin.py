@@ -191,7 +191,11 @@ def _find(data: Any, names: tuple[str, ...], depth: int = 4) -> Any:
 
 
 def parse_fitness_age(resp: Any) -> int | None:
-    """Calendar age from the fitness age response (it reports it next to the fitness age)."""
+    """Calendar age from the fitness age response (it reports it next to the fitness age).
+
+    Garmin documents the answer as a list of objects. Without a birth date in the Garmin
+    account there is no usable age, and `invalidReason` says why (e.g. USER_EMPTY_AGE).
+    """
     age = _find(resp, ("chronologicalAge",))
     return int(age) if isinstance(age, (int, float)) and 0 < age < 130 else None
 
@@ -211,7 +215,8 @@ def fetch_profile() -> dict:
     ok, resp = safe_api_call(api.get, f"{FITNESS_AGE_PATH}/{date.today().isoformat()}")
     age = parse_fitness_age(resp) if ok else None
     if age is None:
-        log.info("age not available from fitness age: %s", resp if not ok else "no chronologicalAge")
+        log.info("age not available from fitness age: %s",
+                 resp if not ok else _find(resp, ("invalidReason",)) or "no chronologicalAge")
         return {}
     _profile_cache = (time.monotonic(), {"age": age})
     return _profile_cache[1]
@@ -255,4 +260,5 @@ def check(start: str, end: str) -> dict:
     out["fitness_age"], resp = call(f"{FITNESS_AGE_PATH}/{end}")
     if out["fitness_age"]["ok"]:
         out["fitness_age"]["age_found"] = parse_fitness_age(resp) is not None
+        out["fitness_age"]["invalid_reason"] = _find(resp, ("invalidReason",))  # a status code, not a value
     return out

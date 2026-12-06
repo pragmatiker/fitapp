@@ -60,6 +60,17 @@ def test_age_from_fitness_age_is_cached(fake):
     garmin.fetch_profile()
     assert len(api.calls) == 1
     assert garmin.parse_fitness_age({"data": [{"chronologicalAge": 41.0}]}) == 41
+    assert garmin.parse_fitness_age([{"chronologicalAge": 41, "fitnessAge": 35.2, "invalidReason": None}]) == 41
+
+
+def test_no_age_set_in_garmin(fake):
+    resp = [{"chronologicalAge": 0, "fitnessAge": 0, "invalidReason": "USER_EMPTY_AGE"}]
+    assert garmin.parse_fitness_age(resp) is None
+    assert garmin.parse_fitness_age([{"chronologicalAge": None, "invalidReason": "USER_EMPTY_AGE"}]) is None
+    assert garmin.parse_fitness_age([]) is None
+    fake({garmin.ACTIVITIES_PATH: [], garmin.PROFILE_PATH: {}, f"{garmin.FITNESS_AGE_PATH}/2026-12-06": resp})
+    out = garmin.check("2026-12-01", "2026-12-06")["fitness_age"]
+    assert out["age_found"] is False and out["invalid_reason"] == "USER_EMPTY_AGE"
 
 
 def test_no_age_is_not_cached(fake):
