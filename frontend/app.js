@@ -1,7 +1,20 @@
 // FitApp PWA: plain JS, no build step. Talks to the FastAPI backend under /api.
 const $ = s => document.querySelector(s);
+// The app is meant to sit behind a login at the reverse proxy (e.g. Authelia forward auth).
+// When that session has expired, API calls come back as 401 or as a redirect to the login page.
+// A full page load lets the proxy send the browser to the login; the guard prevents reload loops.
+function toLogin() {
+  const last = +sessionStorage.getItem("loginRedirect") || 0;
+  if (Date.now() - last > 30000) {
+    sessionStorage.setItem("loginRedirect", Date.now());
+    location.reload();
+  }
+  return new Error("Sitzung abgelaufen, bitte neu anmelden");
+}
 const api = async (path, opts = {}) => {
-  const r = await fetch("/api" + path, opts);
+  const r = await fetch("/api" + path, { ...opts, redirect: "manual",
+    headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest", ...opts.headers } });
+  if (r.status === 401 || r.type === "opaqueredirect") throw toLogin();
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   return r.status === 204 ? null : r.json();
 };
