@@ -175,7 +175,7 @@ def create_meal_template(session: Session, data: MealTemplateFromDay) -> MealTem
     entries = [e for e in food_log_for_day(session, data.day) if e.meal == data.meal]
     if not entries:
         raise ValueError("nothing logged for this meal")
-    template = MealTemplate(name=name)
+    template = MealTemplate(name=name, meal=data.meal)
     template.items = [MealTemplateItem(position=i, **{k: getattr(e, k) for k in ITEM_FIELDS})
                       for i, e in enumerate(entries)]
     session.add(template)

@@ -33,7 +33,7 @@ def save(client, **kw):
 
 def test_save_meal_and_log_it_again(client):
     t = save(client, name="  Standard-Frühstück ").json()
-    assert t["name"] == "Standard-Frühstück"
+    assert t["name"] == "Standard-Frühstück" and t["meal"] == "breakfast"
     assert [(i["name"], i["grams"], i["kcal"]) for i in t["items"]] == [("Haferflocken", 80, 298), ("Quark", 250, 168)]
 
     logged = client.post(f"/api/meal-templates/{t['id']}/log", json={"day": NEXT, "meal": "dinner", "eaten_at": "19:30"})

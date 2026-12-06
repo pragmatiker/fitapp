@@ -186,6 +186,7 @@ class MealTemplate(SQLModel, table=True):
     __tablename__ = "meal_template"
     id: int | None = Field(default=None, primary_key=True)
     name: str
+    meal: Meal | None = None   # the meal it was saved from; the Essen tab offers it first for that meal
     created_at: datetime = Field(default_factory=utcnow)
     items: list["MealTemplateItem"] = Relationship(
         back_populates="template",
@@ -218,6 +219,7 @@ class MealTemplateItemRead(MealTemplateItemBase):
 class MealTemplateRead(SQLModel):
     id: int
     name: str
+    meal: Meal | None
     items: list[MealTemplateItemRead] = []
 
 
