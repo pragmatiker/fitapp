@@ -176,7 +176,8 @@ function drawFood(food) {
     const items = food.filter(f => (f.meal ?? null) === key);
     if (!items.length) continue;
     const head = Object.assign(document.createElement("div"), { className: "mealhead" });
-    head.innerHTML = `<b>${label}</b><span>${fmt(items.reduce((a, f) => a + f.kcal, 0))} kcal</span>`;
+    const sum = k => items.reduce((a, f) => a + (f[k] || 0), 0);
+    head.innerHTML = `<b>${label}</b><span>${fmt(sum("kcal"))} kcal</span><small>${macros(sum("protein_g"), sum("carbs_g"), sum("fat_g"))}</small>`;
     const ul = Object.assign(document.createElement("ul"), { className: "list" });
     for (const f of items) {
       const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g<br>"}${macros(f.protein_g, f.carbs_g, f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
