@@ -216,6 +216,18 @@
 
     <!-- TRENDS -->
     <section id="tab-trends" class="tab">
+      <div class="card" id="outlookCard" hidden>
+        <h2>Zielgewicht</h2>
+        <div class="stats">
+          <div><b id="olNow">–</b><small>aktuell (kg)</small></div>
+          <div><b id="olTarget">–</b><small>Ziel (kg)</small></div>
+          <div><b id="olToGo">–</b><small id="olToGoLabel">noch (kg)</small></div>
+        </div>
+        <button id="olSetTarget" class="link" hidden>Zielgewicht in den Settings festlegen</button>
+        <div class="outlook" id="olRows"></div>
+        <p class="muted" id="olHint" hidden></p>
+        <p class="muted" id="olFoot"></p>
+      </div>
       <div class="card"><h2>Gewicht</h2><canvas id="chartWeight"></canvas></div>
       <div class="card"><h2>Kalorien: gegessen vs. verbrannt</h2><canvas id="chartKcal"></canvas></div>
       <div class="card"><h2>Schritte</h2><canvas id="chartSteps"></canvas></div>

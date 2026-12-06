@@ -59,6 +59,13 @@ def trends(days: int = Query(30, ge=2, le=365), session: Session = Depends(get_s
     } for r in rows]
 
 
+@router.get("/outlook")
+def outlook(days: int = Query(28, ge=14, le=90), session: Session = Depends(get_session)):
+    """Target weight outlook: expected change from the logged balance vs. the trend of the weigh-ins."""
+    load_days(session, _fetcher(), days=days + 1)
+    return crud.weight_outlook(session, date.today(), days)
+
+
 @router.get("/garmin/activities")
 def activities(days: int = Query(7, ge=1, le=90), session: Session = Depends(get_session)):
     """Activities of the last days, from the same cache as the daily values."""

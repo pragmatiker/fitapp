@@ -572,6 +572,43 @@ async function loadProfile() {
 }
 
 // ---------- trends ----------
+// Target weight card: change expected from the logged balance next to what the weigh-ins show.
+const kg1 = n => n.toLocaleString("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const perWeek = n => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg/Woche`;
+function drawOutlook(o) {
+  $("#outlookCard").hidden = !o;
+  if (!o) return;
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  const eta = d => d ? "Ziel ca. " + new Date(d + "T12:00").toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" }) : "";
+  $("#olNow").textContent = o.weight_kg ? kg1(o.weight_kg) : "–";
+  $("#olTarget").textContent = o.target_weight_kg ? kg1(o.target_weight_kg) : "–";
+  $("#olToGo").textContent = o.to_go_kg == null ? "–" : kg1(Math.abs(o.to_go_kg));
+  $("#olToGoLabel").textContent = o.to_go_kg < 0 ? "noch zunehmen (kg)" : "noch (kg)";
+  $("#olSetTarget").hidden = !!o.target_weight_kg;
+  const reached = o.to_go_kg === 0, rows = [];
+  const row = (label, rate, etaDate, missing) => {
+    const cell = el("div", "", "");
+    if (rate == null) cell.append(el("span", "", missing));
+    else cell.append(el("b", "", perWeek(rate)), el("small", "", eta(etaDate)));
+    rows.push(el("span", "", label), cell);
+  };
+  row("Laut Bilanz", o.avg_balance_kcal == null ? null : o.expected_kg_per_week, o.eta_by_balance,
+    `noch zu wenig vollständige Tage (${o.balance_days} von mindestens 3)`);
+  row("Laut Waage", o.actual_kg_per_week, o.eta_by_trend, "noch zu wenige Wiegungen für einen Trend");
+  $("#olRows").replaceChildren(...rows);
+  const e = o.expected_kg_per_week, a = o.actual_kg_per_week, losing = o.to_go_kg > 0;
+  let hint = "";
+  if (reached) hint = "Ziel erreicht.";
+  else if (a != null && o.actual_pct_per_week < -1) hint = "Du nimmst schneller ab als 1 % deines Gewichts pro Woche. Auf Dauer kostet das Muskeln und Energie.";
+  else if (e != null && a != null && a - e > 0.2 && e < 0) hint = "Die Waage zeigt weniger Verlust, als die Bilanz erwarten lässt. Meist fehlen Einträge im Essensprotokoll, oder der Verbrauch ist niedriger als von Garmin geschätzt.";
+  else if (e != null && a != null && e - a > 0.2 && a < 0) hint = "Die Waage fällt schneller, als die Bilanz erwarten lässt. In den ersten Wochen ist das oft Wasser.";
+  else if (losing && ((a != null && a >= 0) || (a == null && e != null && e >= 0))) hint = "Im Moment geht es nicht in Richtung Ziel.";
+  $("#olHint").hidden = !hint; $("#olHint").textContent = hint;
+  $("#olFoot").textContent = `Letzte ${o.days} Tage ohne heute`
+    + (o.avg_balance_kcal != null ? `, Bilanz im Schnitt ${fmt(o.avg_balance_kcal).replace("-", "−")} kcal pro Tag an ${o.balance_days} Tagen` : "")
+    + ". Gerechnet mit 7.500 kcal pro kg. Aktuell ist das Mittel der Wiegungen der letzten 7 Tage.";
+}
+$("#olSetTarget").onclick = () => openTab("goals");
 const charts = {};
 async function loadTrends() {
   if (!window.Chart) return setTimeout(loadTrends, 300);
@@ -582,7 +619,12 @@ async function loadTrends() {
     charts[id] = new Chart($(id), { type, data: { labels, datasets },
       options: { plugins: { legend: { labels: { color: "#e5e7eb" } } }, scales: { x: { ticks: { color: "#9ca3af" } }, y: { ticks: { color: "#9ca3af" } } } } });
   };
-  draw("#chartWeight", [{ label: "kg", data: t.map(d => d.weight_kg), borderColor: "#22c55e", spanGaps: true }]);
+  const o = await api("/outlook").catch(() => null);
+  drawOutlook(o);
+  const weight = [{ label: "kg", data: t.map(d => d.weight_kg), borderColor: "#22c55e", spanGaps: true }];
+  if (o?.target_weight_kg) weight.push({ label: "Ziel", data: t.map(() => o.target_weight_kg), borderColor: "#9ca3af",
+    borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 });
+  draw("#chartWeight", weight);
   draw("#chartKcal", [
     { label: "gegessen", data: t.map(d => d.intake_kcal), backgroundColor: "#3b82f6" },
     { label: "verbrannt", data: t.map(d => d.burned_kcal), backgroundColor: "#f97316" }], "bar");

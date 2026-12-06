@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 os.environ["FITAPP_DB"] = ":memory:"
 
 import pytest
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app import crud
 from app.db import engine, init_db
@@ -241,6 +241,48 @@ def test_old_db_gets_new_workout_column(tmp_path):
     assert "recorded_on_watch" in {c["name"] for c in inspect(old).get_columns("workout")}
     with Session(old) as s:
         assert crud.list_workouts(s, date(2026, 12, 1), date(2026, 12, 6))[0].recorded_on_watch is False
+
+
+def _outlook_data(session, today, kg_per_day, balance, target):
+    from app.models import GoalsUpdate
+    crud.save_goals(session, GoalsUpdate(kcal_target=2000, protein_pct=30, carbs_pct=40, fat_pct=30, target_weight_kg=target))
+    for i in range(1, 29):
+        d = today - timedelta(days=i)
+        session.add(GarminDaily(day=d, kcal_total=2500, weight_kg=85 - kg_per_day * (28 - i) if i % 2 else None))
+        session.add(FoodLog(day=d, name="Tag", kcal=2500 + balance))
+    session.commit()
+
+
+def test_weight_outlook(session):
+    today = date(2026, 12, 6)
+    assert crud.weight_outlook(session, today)["eta_by_balance"] is None  # nothing there yet: all empty, no error
+    assert crud.weight_outlook(session, today)["weight_kg"] is None
+    _outlook_data(session, today, kg_per_day=0.05, balance=-750, target=80)
+    session.add(FoodLog(day=today, name="Frühstück", kcal=300))  # today is not over and must not count
+    session.add(GarminDaily(day=today, kcal_total=900))
+    session.commit()
+    o = crud.weight_outlook(session, today)
+    assert o["avg_balance_kcal"] == -750 and o["balance_days"] == 28
+    assert o["expected_kg_per_week"] == -0.7 and o["actual_kg_per_week"] == -0.35
+    assert o["weight_kg"] == 83.8 and o["to_go_kg"] == 3.8   # mean of the last week's weigh-ins (83.65, 83.75, 83.85)
+    assert o["eta_by_balance"] == today + timedelta(days=38)  # 3.8 kg at 0.7 kg per week
+    assert o["eta_by_trend"] == today + timedelta(days=76)
+    assert o["actual_pct_per_week"] == -0.42
+
+
+def test_weight_outlook_wrong_direction_and_thin_data(session):
+    today = date(2026, 12, 6)
+    _outlook_data(session, today, kg_per_day=-0.05, balance=300, target=80)  # gaining, target is below
+    o = crud.weight_outlook(session, today)
+    assert o["expected_kg_per_week"] > 0 and o["eta_by_balance"] is None and o["eta_by_trend"] is None
+    for r in session.exec(select(FoodLog)).all()[2:]:
+        session.delete(r)
+    for g in session.exec(select(GarminDaily)).all():
+        if g.day < today - timedelta(days=3):
+            g.weight_kg = None
+    session.commit()
+    o = crud.weight_outlook(session, today)  # two logged days, weigh-ins only within three days
+    assert o["avg_balance_kcal"] is None and o["balance_days"] == 2 and o["actual_kg_per_week"] is None
 
 
 def test_old_db_gets_target_weight_column(tmp_path):
