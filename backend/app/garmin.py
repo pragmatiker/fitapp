@@ -121,13 +121,14 @@ def fetch_day(day_str: str) -> tuple[bool, dict]:
     }
 
 
-# --- Activities and profile -------------------------------------------------
-# Paths and query parameters follow Garmin's own client (garmin_personal_api.client:
-# search_activities, get_user_profile_settings). The response field names are the ones the
-# Garmin Connect web app uses and are not yet confirmed with a real Personal API response;
-# GET /api/garmin/check shows the real shape without any values.
+# --- Activities and age -----------------------------------------------------
+# Paths and query parameters follow Garmin's own client (garmin_personal_api.client).
+# The activity list is confirmed with real data. Garmin's OpenAPI document (Swagger docs) defines
+# FitnessAgeDTO.chronologicalAge as "the user's actual age"; it is nullable.
+# GET /api/garmin/check shows the real structure of the answers without any values.
 ACTIVITIES_PATH = "/activitylist-service/activities/search/activities"
 PROFILE_PATH = "/userprofile-service/userprofile/settings"
+FITNESS_AGE_PATH = "/fitnessage-service/fitnessage/v2"
 PROFILE_TTL_S = 24 * 3600
 _profile_cache: tuple[float, dict] | None = None
 
@@ -171,72 +172,93 @@ def fetch_activities(start: str, end: str, limit: int = 50) -> list[dict]:
     return parse_activities(resp)
 
 
-def parse_profile(resp: Any, today: date | None = None) -> dict:
-    """Birth date, age, height and gender from the profile settings response."""
-    if not isinstance(resp, dict):
-        return {}
-    data = resp.get("userData") if isinstance(resp.get("userData"), dict) else resp
-    birth, age = data.get("birthDate"), None
-    try:
-        b = date.fromisoformat(str(birth)[:10])
-        t = today or date.today()
-        age = t.year - b.year - ((t.month, t.day) < (b.month, b.day))
-    except ValueError:
-        birth = None
-    return {"birth_date": birth, "age": age, "height_cm": data.get("height"), "gender": data.get("gender")}
+def _find(data: Any, names: tuple[str, ...], depth: int = 4) -> Any:
+    """First non-empty scalar stored under one of `names` (case-insensitive), searched breadth-first."""
+    wanted = {n.lower() for n in names}
+    level = [data]
+    for _ in range(depth):
+        nxt: list[Any] = []
+        for node in level:
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    if str(k).lower() in wanted and v not in (None, "") and not isinstance(v, (dict, list)):
+                        return v
+                nxt.extend(v for v in node.values() if isinstance(v, (dict, list)))
+            elif isinstance(node, list):
+                nxt.extend(v for v in node[:5] if isinstance(v, (dict, list)))
+        level = nxt
+    return None
+
+
+def parse_fitness_age(resp: Any) -> int | None:
+    """Calendar age from the fitness age response (it reports it next to the fitness age).
+
+    Garmin documents the answer as a list of objects. Without a birth date in the Garmin
+    account there is no usable age, and `invalidReason` says why (e.g. USER_EMPTY_AGE).
+    """
+    age = _find(resp, ("chronologicalAge",))
+    return int(age) if isinstance(age, (int, float)) and 0 < age < 130 else None
 
 
 def fetch_profile() -> dict:
-    """Profile from Garmin. A successful answer is kept for a day, since it hardly ever changes."""
+    """Age from Garmin. A successful answer is kept for a day.
+
+    The profile settings endpoint has no birth date or age (confirmed with a real response:
+    only units, locale and time zone), so the age comes from the fitness age endpoint.
+    """
     global _profile_cache
     if _profile_cache and time.monotonic() - _profile_cache[0] < PROFILE_TTL_S:
         return _profile_cache[1]
     api = get_api()
     if not api:
         return {}
-    ok, resp = safe_api_call(api.get, PROFILE_PATH)
-    if not ok:
-        log.info("profile not available: %s", resp)
+    ok, resp = safe_api_call(api.get, f"{FITNESS_AGE_PATH}/{date.today().isoformat()}")
+    age = parse_fitness_age(resp) if ok else None
+    if age is None:
+        log.info("age not available from fitness age: %s",
+                 resp if not ok else _find(resp, ("invalidReason",)) or "no chronologicalAge")
         return {}
-    profile = parse_profile(resp)
-    if profile.get("age") is not None:
-        _profile_cache = (time.monotonic(), profile)
-    return profile
+    _profile_cache = (time.monotonic(), {"age": age})
+    return _profile_cache[1]
 
 
-def _shape(resp: Any) -> dict:
-    """Structure of a response (types and field names only, never values)."""
-    items = _items(resp)
-    shape: dict[str, Any] = {"type": type(resp).__name__}
+def _shape(resp: Any, depth: int = 3) -> Any:
+    """Structure of a response: field names and value types only, never values."""
     if isinstance(resp, dict):
-        shape["keys"] = sorted(resp)
-        if isinstance(resp.get("userData"), dict):
-            shape["userData_keys"] = sorted(resp["userData"])
-    if items is not None:
-        shape["count"] = len(items)
-        if items:
-            shape["item_keys"] = sorted(items[0])
-    return shape
+        if depth == 0:
+            return "dict"
+        return {str(k): _shape(v, depth - 1) for k, v in sorted(resp.items(), key=lambda kv: str(kv[0]))}
+    if isinstance(resp, list):
+        first = _shape(resp[0], depth - 1) if resp and depth else None
+        return {"list_of": len(resp), "first": first}
+    return type(resp).__name__
 
 
 def check(start: str, end: str) -> dict:
-    """Call the activity and profile endpoints once and report status and structure, without values.
+    """Call the activity, profile and fitness age endpoints once and report status and structure.
 
-    Meant for verifying the endpoints with a real key: the output is safe to share.
+    Meant for verifying the endpoints with a real key. The output has field names and value
+    types but no values, so it is safe to share.
     """
     api = get_api()
     if not api:
         return {"connected": False}
+
+    def call(path: str, params: dict | None = None) -> tuple[dict, Any]:
+        ok, resp = safe_api_call(api.get, path, params=params)
+        if not ok:
+            return {"ok": False, "http_status": resp["http_status"]}, None
+        return {"ok": True, "shape": _shape(resp)}, resp
+
     out: dict[str, Any] = {"connected": True}
-    ok, resp = safe_api_call(api.get, ACTIVITIES_PATH,
-                             params={"start": 0, "limit": 20, "startDate": start, "endDate": end})
-    out["activities"] = {"ok": True, **_shape(resp)} if ok else {"ok": False, "http_status": resp["http_status"]}
-    if ok:
+    out["activities"], resp = call(ACTIVITIES_PATH, {"start": 0, "limit": 20, "startDate": start, "endDate": end})
+    if out["activities"]["ok"]:
         parsed = parse_activities(resp)
         # which of our fields came out filled for the first activity
         out["activities"]["fields_found"] = sorted(k for k, v in parsed[0].items() if v) if parsed else []
-    ok, resp = safe_api_call(api.get, PROFILE_PATH)
-    out["profile"] = {"ok": True, **_shape(resp)} if ok else {"ok": False, "http_status": resp["http_status"]}
-    if ok:
-        out["profile"]["fields_found"] = sorted(k for k, v in parse_profile(resp).items() if v is not None)
+    out["profile"], _ = call(PROFILE_PATH)
+    out["fitness_age"], resp = call(f"{FITNESS_AGE_PATH}/{end}")
+    if out["fitness_age"]["ok"]:
+        out["fitness_age"]["age_found"] = parse_fitness_age(resp) is not None
+        out["fitness_age"]["invalid_reason"] = _find(resp, ("invalidReason",))  # a status code, not a value
     return out

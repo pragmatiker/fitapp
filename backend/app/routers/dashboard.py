@@ -68,7 +68,7 @@ def activities(days: int = Query(7, ge=1, le=90)):
 
 @router.get("/garmin/check")
 def garmin_check(days: int = Query(7, ge=1, le=90)):
-    """Status and structure (no values) of the Garmin activity and profile responses."""
+    """Status and structure (no values) of the Garmin activity, profile and fitness age responses."""
     end = date.today()
     return garmin.check((end - timedelta(days=days - 1)).isoformat(), end.isoformat())
 
