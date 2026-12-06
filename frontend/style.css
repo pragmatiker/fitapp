@@ -60,3 +60,5 @@ nav button span { display:block; font-size:.7rem; } nav button.active { opacity:
 .exrow .del { background:none; color:var(--muted); padding:0 4px; }
 label.check { display:flex; align-items:center; gap:8px; color:var(--fg); }
 label.check input { width:auto; margin:0; }
+.keyform { margin-top:12px; } .keyform label { color:var(--fg); font-size:.95rem; }
+.keyform .row { display:flex; margin-top:4px; } .keyform .row input { margin-top:0; min-width:0; }

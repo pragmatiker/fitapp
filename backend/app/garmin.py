@@ -1,16 +1,19 @@
 """Garmin Connect data access, ported from the original getGarminData.py.
 
-Uses the `garmin_personal_api` package and the GARMIN_PERSONAL_API_KEY it resolves.
+Uses the `garmin_personal_api` package. The key is the one saved in the app, else
+GARMIN_PERSONAL_API_KEY (see keys.py).
 fetch_day() has the shape garmin_cache.load_days() expects.
 """
 from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from datetime import date
-from functools import lru_cache
 from typing import Any, Callable
+
+from . import keys
 
 log = logging.getLogger(__name__)
 
@@ -32,25 +35,49 @@ def safe_api_call(api_method: Callable, *args, **kwargs) -> tuple[bool, Any]:
         return False, {"http_status": status, "message": str(e)}
 
 
-@lru_cache(maxsize=1)
+LOGIN_RETRY_S = 60          # after a failed login, wait this long before asking Garmin again
+TOKEN_REFRESH_S = 3600      # log in again when the bearer token (valid 24 h) has less than this left
+_lock = threading.Lock()
+_api: tuple[str, Any, float] | None = None       # (key, client, token expiry as epoch seconds)
+_failed: tuple[str | None, float] | None = None  # (key, time.monotonic() of the failed login)
+
+
 def get_api():
-    """Authenticate once per process. Returns None if Garmin is not configured."""
+    """Client for the current Garmin key, or None if Garmin is not configured or the login failed.
+
+    One login per key and token lifetime. A key changed in the app is used on the next call; a
+    failed login is retried after LOGIN_RETRY_S instead of staying failed until a restart.
+    """
+    global _api, _failed, _profile_cache
     if GarminPersonalApiClient is None:
-        log.warning("garmin_personal_api not installed, Garmin data disabled")
         return None
-    try:
-        api_key = resolve_api_key()
-        with PersonalApiAuthenticator() as authenticator:
-            token_info = authenticator.obtain_token(api_key)
-        return GarminPersonalApiClient(token_info.access_token)
-    except Exception as e:
-        log.warning("Garmin login failed: %s", e)
-        return None
+    key = keys.current("garmin")
+    with _lock:
+        if _api and _api[0] == key and _api[2] - time.time() > TOKEN_REFRESH_S:
+            return _api[1]
+        if _failed and _failed[0] == key and time.monotonic() - _failed[1] < LOGIN_RETRY_S:
+            return None
+        if _api and _api[0] != key:
+            _profile_cache = None  # the age belongs to the account of the old key
+        _api = None
+        try:
+            api_key = key or resolve_api_key()  # no key in app or environment: Garmin's default key file
+            with PersonalApiAuthenticator() as authenticator:
+                token = authenticator.obtain_token(api_key)
+            _api, _failed = (key, GarminPersonalApiClient(token.access_token), token.expires_at), None
+            return _api[1]
+        except Exception as e:
+            # the client's errors carry status and URL, never the key
+            log.warning("Garmin login failed: %s", e)
+            _failed = (key, time.monotonic())
+            return None
 
 
 def reset_api() -> None:
-    """Drop the cached client, e.g. after the token expired."""
-    get_api.cache_clear()
+    """Forget the client, a failed login and the cached age, so the next call logs in afresh."""
+    global _api, _failed, _profile_cache
+    with _lock:
+        _api = _failed = _profile_cache = None
 
 
 def _first(data: Any) -> dict:

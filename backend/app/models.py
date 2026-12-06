@@ -11,6 +11,7 @@ WorkoutExercise The exercises of a workout (sets, reps, added weight, hold time)
 GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight).
 
 Settings        One row with the daily targets (kcal and macro split in percent).
+ApiKey          Garmin / OpenAI keys entered in the app (override the environment).
 
 Each table also has *Create / *Read / *Update models for the API layer.
 """
@@ -255,6 +256,29 @@ class GoalsRead(GoalsBase):
     protein_g: int
     carbs_g: int
     fat_g: int
+
+
+class ApiKey(SQLModel, table=True):
+    """A key for an external service entered in the app. It wins over the environment variable.
+
+    The value is never part of an API response: ApiKeyStatus is all the frontend gets.
+    """
+    __tablename__ = "api_key"
+    name: str = Field(primary_key=True)   # "garmin" or "openai"
+    value: str
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class ApiKeyUpdate(SQLModel):
+    value: str = Field(min_length=1, max_length=500)
+
+
+class ApiKeyStatus(SQLModel):
+    """Where a key comes from and its last four characters, so the user can tell keys apart."""
+    is_set: bool
+    source: str | None = None   # "app" (saved here), "env" (environment / .env) or None
+    last4: str | None = None
+    connected: bool | None = None   # Garmin only, and only right after a change: did the login work
 
 
 # --------------------------------------------------------------------------- summaries
