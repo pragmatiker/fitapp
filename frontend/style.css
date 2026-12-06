@@ -42,6 +42,7 @@ button,.filebtn { background:#243041; color:var(--fg); border:none; border-radiu
 .ring .track { stroke:#263040; } .ring .over { stroke:var(--red); }
 .ring text { fill:var(--fg); font-weight:700; font-size:21px; } .ring text.of { fill:var(--muted); font-weight:400; font-size:11.5px; }
 .ring b { font-size:.8rem; } .ring small.warn { color:var(--red); }
+.macro { white-space:nowrap; margin-right:4px; } small .macro { font-size:.75rem; }
 .primary { background:var(--acc); color:#04140a; font-weight:600; }
 #scanVideo { width:100%; border-radius:10px; margin-bottom:8px; background:#000; }
 nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0f141d; border-top:1px solid var(--line);

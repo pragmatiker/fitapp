@@ -60,9 +60,13 @@ drawMealPick();
 const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(0, 5) : null;
 
 // ---------- goals: rings on the Heute tab and the Ziele form ----------
+// Macro values in words and in the ring colours, same order as the rings. Returns HTML.
+const MACRO_COLOURS = { carbs: "#14b8a6", fat: "#a855f7", protein: "#f59e0b" };
+const macros = (p, c, f) => [["Carbs", c, "carbs"], ["Fett", f, "fat"], ["Protein", p, "protein"]]
+  .map(([label, v, k]) => `<span class="macro" style="color:${MACRO_COLOURS[k]}">${label} ${fmt(v)} g</span>`).join(" ");
 const RINGS = [  // key in summary.intake, key in goals, label, unit, colour
-  ["kcal", "kcal_target", "Kalorien", "kcal", "#22c55e"], ["carbs_g", "carbs_g", "Carbs", "g", "#14b8a6"],
-  ["fat_g", "fat_g", "Fett", "g", "#a855f7"], ["protein_g", "protein_g", "Protein", "g", "#f59e0b"]];
+  ["kcal", "kcal_target", "Kalorien", "kcal", "#22c55e"], ["carbs_g", "carbs_g", "Carbs", "g", MACRO_COLOURS.carbs],
+  ["fat_g", "fat_g", "Fett", "g", MACRO_COLOURS.fat], ["protein_g", "protein_g", "Protein", "g", MACRO_COLOURS.protein]];
 const R = 42, CIRC = 2 * Math.PI * R;
 function ring(label, unit, colour, eaten, target) {
   eaten = Math.round(eaten || 0);
@@ -137,7 +141,7 @@ function drawFood(food) {
     head.innerHTML = `<b>${label}</b><span>${fmt(items.reduce((a, f) => a + f.kcal, 0))} kcal</span>`;
     const ul = Object.assign(document.createElement("ul"), { className: "list" });
     for (const f of items) {
-      const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g · "}P ${fmt(f.protein_g)} C ${fmt(f.carbs_g)} F ${fmt(f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
+      const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g<br>"}${macros(f.protein_g, f.carbs_g, f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
         async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); });
       const move = Object.assign(document.createElement("select"), { className: "move", ariaLabel: "Mahlzeit ändern" });
       move.innerHTML = `<option value="" hidden>⇅</option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
@@ -252,7 +256,7 @@ async function onBarcode(code) {
 function showFood(food) {
   currentFood = food;
   $("#ffName").textContent = food.name + (food.brand ? ` (${food.brand})` : "");
-  $("#ffMacros").textContent = `pro 100 g: ${fmt(food.kcal_100g)} kcal · P ${food.protein_100g} · C ${food.carbs_100g} · F ${food.fat_100g}`;
+  $("#ffMacros").innerHTML = `pro 100 g: ${fmt(food.kcal_100g)} kcal · ${macros(food.protein_100g, food.carbs_100g, food.fat_100g)}`;
   $("#ffGrams").value = food.serving_g || 100;
   $("#foodFound").hidden = false;
 }
@@ -335,8 +339,8 @@ $("#mealEstimate").onclick = async () => {
   $("#mealEstimate").disabled = true; $("#mealEstimate").textContent = "KI schätzt…";
   try {
     mealEstimate = await post("/food-log/estimate", { text });
-    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${mealEstimate.kcal} kcal · P ${mealEstimate.protein_g} · C ${mealEstimate.carbs_g} · F ${mealEstimate.fat_g}<br><small>${esc(mealEstimate.note)}</small>`
-      + `<ul class="list">${(mealEstimate.items || []).map(i => `<li><span>${esc(i.name)}<small>${fmt(i.grams)} g · P ${fmt(i.protein_g)} C ${fmt(i.carbs_g)} F ${fmt(i.fat_g)}</small></span><b>${fmt(i.kcal)} kcal</b></li>`).join("")}</ul>`;
+    $("#mealSummary").innerHTML = `<b>${esc(mealEstimate.name)}</b>: ${fmt(mealEstimate.kcal)} kcal<br>${macros(mealEstimate.protein_g, mealEstimate.carbs_g, mealEstimate.fat_g)}<br><small>${esc(mealEstimate.note)}</small>`
+      + `<ul class="list">${(mealEstimate.items || []).map(i => `<li><span>${esc(i.name)}<small>${fmt(i.grams)} g<br>${macros(i.protein_g, i.carbs_g, i.fat_g)}</small></span><b>${fmt(i.kcal)} kcal</b></li>`).join("")}</ul>`;
     $("#mealResult").hidden = false;
   } catch (e) { toast("KI nicht erreichbar: " + e.message); }
   $("#mealEstimate").disabled = false; $("#mealEstimate").textContent = "Schätzen";
