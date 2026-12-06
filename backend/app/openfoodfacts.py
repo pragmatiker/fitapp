@@ -10,9 +10,10 @@ HEADERS = {"User-Agent": "FitApp/0.1 (personal use)"}
 
 def _num(v):
     try:
-        return float(v) if v is not None else None
+        f = float(v) if v is not None else None
     except (TypeError, ValueError):
         return None
+    return f if f is not None and 0 <= f < 10_000 else None  # crowd-sourced data: drop negative / absurd / NaN
 
 
 def lookup(barcode: str) -> dict | None:
@@ -33,7 +34,7 @@ def lookup(barcode: str) -> dict | None:
     serving = _num(p.get("serving_quantity"))
     return {
         "barcode": barcode,
-        "name": p.get("product_name_de") or p.get("product_name") or "Unbekanntes Produkt",
+        "name": (p.get("product_name_de") or p.get("product_name") or "").strip() or "Unbekanntes Produkt",
         "brand": (p.get("brands") or "").split(",")[0].strip() or None,
         "kcal_100g": kcal,
         "protein_100g": _num(n.get("proteins_100g")) or 0,

@@ -24,23 +24,51 @@ def _openai():
     return _client
 
 
-class MealEstimate(BaseModel):
+class MealItem(BaseModel):
+    name: str = Field(description="Ingredient, in the user's language")
+    grams: float = Field(description="Weight in grams: exactly as the user wrote it, otherwise a realistic portion")
+    kcal_100g: float = Field(description="Typical food-table value per 100 g, for the state the weight refers to")
+    protein_100g: float
+    carbs_100g: float
+    fat_100g: float
+
+
+class MealBreakdown(BaseModel):
+    """What the AI returns: ingredients with per-100g table values. No totals, those are computed in code."""
     name: str = Field(description="Short name of the meal")
-    kcal: int = Field(description="Total calories in kcal")
+    items: list[MealItem]
+    note: str = Field(description="One sentence on the assumptions made (raw/cooked, portion sizes)")
+
+
+class MealItemEstimate(BaseModel):
+    name: str
+    grams: float
+    kcal: int
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+class MealEstimate(BaseModel):
+    name: str
+    grams: int
+    kcal: int
     protein_g: int
     carbs_g: int
     fat_g: int
-    note: str = Field(description="One-sentence explanation of the estimate")
+    note: str
+    items: list[MealItemEstimate] = []
 
 
 class LabelReading(BaseModel):
     name: str = Field(description="Product name, as printed, or a short description")
     brand: str | None = None
-    kcal_100g: float = Field(description="Energy per 100 g (or 100 ml) in kcal")
-    protein_100g: float
-    carbs_100g: float
+    # None = not readable on the photo. The app leaves the field empty for the user instead of showing a guess.
+    kcal_100g: float | None = Field(None, description="Energy per 100 g (or 100 ml) in kcal")
+    protein_100g: float | None = None
+    carbs_100g: float | None = None
     sugar_100g: float | None = None
-    fat_100g: float
+    fat_100g: float | None = None
     sat_fat_100g: float | None = None
     fiber_100g: float | None = None
     salt_100g: float | None = None
@@ -48,22 +76,65 @@ class LabelReading(BaseModel):
     confidence: float = Field(description="0 to 1, how clearly the label could be read")
 
 
-def estimate_meal(text: str) -> MealEstimate | None:
+MEAL_PROMPT = (
+    "You are a precise nutritionist. Split the described meal into its ingredients. For each ingredient give the "
+    "weight in grams and typical food-composition-table values per 100 g (kcal, protein, carbs, fat). "
+    "Do NOT compute totals.\n"
+    "Rules, so that the same text always gives the same answer:\n"
+    "- A weight the user states is used exactly, never changed.\n"
+    "- A stated weight refers to the food as described: 'gekocht'/'cooked' means cooked weight and cooked values. "
+    "Without such a word, meat, fish, rice, pasta and vegetables are raw weight with raw values.\n"
+    "- A group with one weight, e.g. '300g Gemüse (Tomate, Zucchini)', is ONE item with the average values of the mix.\n"
+    "- Spoons: 1 EL / tbsp = 12 g oil or butter, 15 g other foods; 1 TL / tsp = 4 g oil, 5 g other foods.\n"
+    "- Without any amount, assume one standard adult portion and say so in the note.\n"
+    "- Do not add ingredients the user did not mention.\n"
+    "The user may write German. Answer names and note in the user's language."
+)
+
+
+def totals(b: MealBreakdown) -> MealEstimate:
+    """Sum grams x per-100g values in code: language models are unreliable at arithmetic."""
+    items = [MealItemEstimate(name=i.name, grams=round(i.grams, 1), kcal=round(i.grams * i.kcal_100g / 100),
+                              protein_g=round(i.grams * i.protein_100g / 100, 1),
+                              carbs_g=round(i.grams * i.carbs_100g / 100, 1),
+                              fat_g=round(i.grams * i.fat_100g / 100, 1)) for i in b.items if i.grams > 0]
+    return MealEstimate(name=b.name, note=b.note, items=items, grams=round(sum(i.grams for i in items)),
+                        kcal=sum(i.kcal for i in items), protein_g=round(sum(i.protein_g for i in items)),
+                        carbs_g=round(sum(i.carbs_g for i in items)), fat_g=round(sum(i.fat_g for i in items)))
+
+
+def _ask_breakdown(text: str) -> MealBreakdown:
+    kwargs = dict(model=MODEL, response_format=MealBreakdown,
+                  messages=[{"role": "system", "content": MEAL_PROMPT}, {"role": "user", "content": text}])
     try:
-        r = _openai().beta.chat.completions.parse(
-            model=MODEL,
-            messages=[
-                {"role": "system", "content": "You are a precise nutritionist. Estimate realistic portion sizes and "
-                 "compute calories, protein, carbs and fat for the described meal. The user may write German. "
-                 "Answer the name and note in the user's language."},
-                {"role": "user", "content": text},
-            ],
-            response_format=MealEstimate,
-        )
-        return r.choices[0].message.parsed
+        # temperature 0 + fixed seed: as repeatable as the API allows
+        r = _openai().beta.chat.completions.parse(**kwargs, temperature=0, seed=1)
+    except Exception as e:
+        if getattr(e, "status_code", None) != 400:
+            raise
+        r = _openai().beta.chat.completions.parse(**kwargs)  # models that reject temperature/seed
+    return r.choices[0].message.parsed
+
+
+_meal_cache: dict[str, MealEstimate] = {}
+
+
+def estimate_meal(text: str) -> MealEstimate | None:
+    """Estimate a typed meal. The same text (ignoring case and spacing) gives the same result until restart."""
+    key = " ".join(text.lower().split())
+    if key in _meal_cache:
+        return _meal_cache[key]
+    try:
+        est = totals(_ask_breakdown(text))
     except Exception as e:
         log.warning("meal estimate failed: %s", e)
         return None
+    if not est.items:
+        return None
+    if len(_meal_cache) >= 500:
+        _meal_cache.clear()
+    _meal_cache[key] = est
+    return est
 
 
 def read_label(image: bytes, mime: str = "image/jpeg") -> LabelReading | None:
@@ -76,7 +147,9 @@ def read_label(image: bytes, mime: str = "image/jpeg") -> LabelReading | None:
                 {"role": "system", "content": "Read the nutrition label in the photo. Return values per 100 g "
                  "(or 100 ml). If only per-serving values are printed, convert using the serving size. "
                  "kJ must be converted to kcal (divide by 4.184) only if no kcal value is printed. "
-                 "Do not guess values that are not visible; lower the confidence instead."},
+                 "Decimal commas (German labels: 3,5 g) are decimal points. "
+                 "Do not guess values that are not visible: return null for them and lower the confidence. "
+                 "If the photo shows no nutrition label at all, return null for all values and confidence 0."},
                 {"role": "user", "content": [
                     {"type": "text", "text": "Nutrition label:"},
                     {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},

@@ -1,5 +1,6 @@
 :root { --bg:#0b0f17; --card:#151b26; --fg:#e5e7eb; --muted:#9ca3af; --acc:#22c55e; --red:#ef4444; --line:#263040; }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }
 body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg);
   padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
 header { position:sticky; top:0; z-index:5; display:flex; align-items:center; justify-content:space-between;
@@ -27,6 +28,7 @@ label input,label select,label textarea { margin-top:4px; }
 .grid4 { display:grid; grid-template-columns:1fr 1fr; gap:0 8px; }
 button,.filebtn { background:#243041; color:var(--fg); border:none; border-radius:10px; padding:10px 14px;
   font-size:1rem; cursor:pointer; white-space:nowrap; display:inline-block; }
+.link { background:none; color:var(--muted); padding:8px 0 0; font-size:.85rem; text-decoration:underline; display:block; }
 .primary { background:var(--acc); color:#04140a; font-weight:600; }
 #scanVideo { width:100%; border-radius:10px; margin-bottom:8px; background:#000; }
 nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0f141d; border-top:1px solid var(--line);

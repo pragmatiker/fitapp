@@ -45,6 +45,8 @@ Layering is `routers/` → `crud.py` → `models.py`, with three external-servic
 
 - Barcodes are normalized to digits only (`crud.normalize_barcode`) on every write and lookup. `food_item.barcode` is unique, and `upsert_food` updates the existing row for a known barcode.
 - Barcode resolution order (`GET /api/foods/barcode/{code}`): own catalog, then Open Food Facts (result saved into the catalog), otherwise `found: false`, which tells the frontend to ask for a label photo.
+- `LabelReading` fields are `None` when the AI could not read them; the frontend leaves those inputs empty instead of showing a guess.
+- `estimate_meal` asks the AI only for ingredients with grams and per-100g values (temperature 0, fixed seed); totals are summed in code (`nutrition.totals`) and results are cached per text in memory. Do not go back to letting the model output totals: that gave 600 to 1100 kcal for the same meal.
 - AI results are never saved by the endpoint that produces them. `/foods/label` and `/food-log/estimate` return values for the user to check; the frontend then posts the confirmed values to `/foods` or `/food-log`.
 - `food_log` rows copy their macros at log time, so editing or deleting a catalog item never changes history (`food_item_id` becomes NULL on delete).
 - Workout kcal is either manual (`kcal_is_manual`) or estimated as MET × body weight × hours from the `MET_VALUES` table in `crud.py`. Body weight falls back to the latest cached Garmin weight, and creation fails with `ValueError` (422) if neither exists.
@@ -60,4 +62,4 @@ Plain HTML/CSS/JS in `frontend/`, one `app.js` module, Chart.js from a CDN. All 
 
 ## Tests
 
-`backend/tests/test_db.py` covers `crud`, `garmin_cache` and the added-column step against SQLite, with a fixture that drops and recreates all tables per test. `backend/tests/test_garmin.py` covers the activity and profile parsing with a fake client. There are no tests for the routers, `nutrition.py` or `openfoodfacts.py`; those were only exercised with mocked responses.
+`backend/tests/test_db.py` covers `crud`, `garmin_cache` and the added-column step against SQLite, with a fixture that drops and recreates all tables per test. `backend/tests/test_garmin.py` covers the activity and profile parsing with a fake client. `backend/tests/test_food_api.py` drives the barcode / label / log / meal-estimate flow through the HTTP API with Open Food Facts and the AI monkeypatched. There are no tests for the workout and dashboard routers or the real AI calls in `nutrition.py`. `backend/conftest.py` is empty on purpose: it puts `backend/` on `sys.path` so plain `pytest` finds `app`.
