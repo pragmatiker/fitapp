@@ -248,11 +248,23 @@ function drawFood(food) {
   box.insertAdjacentHTML("beforeend", `<small class="swipehint">Zum Löschen nach links wischen</small>`);   // shown on touch screens only
 }
 
-async function refresh() {
+// Garmin values are refreshed by the server at most every 15 minutes; the button asks right now.
+$("#garminRefresh").onclick = async e => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  await refresh(true);
+  b.disabled = false;
+};
+
+async function refresh(askGarmin = false) {
   const today = iso(new Date());
   $("#dayLabel").textContent = day === today ? "Heute" : new Date(day).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" });
   let s;
-  try { s = await api(`/summary?date=${day}`); } catch (e) { toast("Fehler: " + e.message); return; }
+  try { s = await api(`/summary?date=${day}${askGarmin === true ? "&refresh=true" : ""}`); } catch (e) { toast("Fehler: " + e.message); return; }
+  $("#garminSync").textContent = s.garmin_synced_at
+    ? "Garmin-Stand: " + new Date(s.garmin_synced_at).toLocaleString("de-DE", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })
+    : "Keine Garmin-Daten";
+  if (askGarmin === true) toast(s.garmin_synced_at && Date.now() - new Date(s.garmin_synced_at) < 60000 ? "Garmin aktualisiert" : "Garmin nicht erreichbar");
   $("#kcalIn").textContent = fmt(s.intake.kcal);
   $("#kcalOut").textContent = fmt(s.burned.total);
   const bal = $("#kcalBal"); bal.textContent = s.balance == null ? "–" : (s.balance > 0 ? "+" : "") + fmt(s.balance);

@@ -20,6 +20,7 @@ from datetime import date, datetime, time, timezone
 from enum import Enum
 from typing import Optional
 
+from sqlalchemy import JSON, Column
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -228,6 +229,7 @@ class GarminDaily(SQLModel, table=True):
     kcal_active: float | None = None
     kcal_bmr: float | None = None
     weight_kg: float | None = None
+    activities: list | None = Field(default=None, sa_column=Column(JSON))  # parsed Garmin activities of the day
     fetched_at: datetime = Field(default_factory=utcnow)
 
 

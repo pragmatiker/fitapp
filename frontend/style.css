@@ -81,3 +81,5 @@ label.check { display:flex; align-items:center; gap:8px; color:var(--fg); }
 label.check input { width:auto; margin:0; }
 .keyform { margin-top:12px; } .keyform label { color:var(--fg); font-size:.95rem; }
 .keyform .row { display:flex; margin-top:4px; } .keyform .row input { margin-top:0; min-width:0; }
+.sync { display:flex; justify-content:space-between; align-items:center; margin:-4px 4px 4px; }
+.sync .link { width:auto; padding:0; }

@@ -1,72 +1,112 @@
 """Garmin daily values with a persistent SQLite cache.
 
-The Streamlit prototype made 30 days x (1 summary + 1-2 weight) = 60-90 Garmin calls on
-every page load. Here, finished days come from the garmin_daily table. A day is only
-fetched again while it is not yet "final": it is missing, or it was fetched less than
-FINAL_AFTER_DAYS days after the day itself (the watch can sync late). In normal use that
-is today and yesterday, so 4-6 calls instead of 60-90.
+Garmin is only asked when it can know something new, and then for a whole range at once:
+
+- A day is "final" once it was fetched at least FINAL_AFTER_DAYS days after the day itself
+  (the watch can sync late). Final days are never fetched again, except once to add the
+  activities to rows stored before activities were cached.
+- Days that are not final (normally today and yesterday) are fetched again at most every
+  REFRESH_AFTER_S seconds, however often the app asks. A failed request also waits that long.
+- All days that are due are fetched together with one `fetch_days(start, end)` call, which
+  costs three Garmin requests (daily summaries, weights, activities) whatever the range.
 
 Usage (garmin.py provides the fetcher):
 
     from .garmin_cache import load_days
-    rows = load_days(session, garmin.fetch_day, days=30)
+    rows = load_days(session, garmin.fetch_days, days=30)
 
-`fetch_day(day_str)` must return `(ok, values)` where values has the keys
-steps, kcal_total, kcal_active, kcal_bmr, weight_kg (any may be None). When ok is False
-(API error) nothing is cached, so the day is retried next time.
+`fetch_days(start, end)` must return `(ok, {day: values})` with day as ISO string. values may
+have steps, kcal_total, kcal_active, kcal_bmr, weight_kg and activities; a key that is missing
+leaves the stored value alone. When ok is False nothing is stored.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlmodel import Session, select
 
 from .models import GarminDaily, utcnow
 
 FINAL_AFTER_DAYS = 2
-FIELDS = ("steps", "kcal_total", "kcal_active", "kcal_bmr", "weight_kg")
+REFRESH_AFTER_S = 15 * 60
+FIELDS = ("steps", "kcal_total", "kcal_active", "kcal_bmr", "weight_kg", "activities")
 
-FetchDay = Callable[[str], tuple[bool, dict]]
+FetchDays = Callable[[str, str], tuple[bool, dict[str, dict]]]
 
 _lock = threading.Lock()  # avoid two requests fetching the same days at once
+_last_failure: float | None = None  # time.monotonic() of the last failed fetch
+
+
+def fetched_at_utc(row: GarminDaily) -> datetime:
+    """fetched_at as aware UTC (SQLite hands it back without a time zone)."""
+    t = row.fetched_at
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def is_final(row: GarminDaily) -> bool:
-    return (row.fetched_at.date() - row.day).days >= FINAL_AFTER_DAYS
+    return (fetched_at_utc(row).date() - row.day).days >= FINAL_AFTER_DAYS
 
 
-def load_days(session: Session, fetch_day: FetchDay | None, days: int = 30, today: date | None = None,
+def needs_update(row: GarminDaily) -> bool:
+    """Not final yet, or stored before activities were cached (activities is None, not [])."""
+    return not is_final(row) or row.activities is None
+
+
+def is_due(row: GarminDaily | None, now: datetime) -> bool:
+    """True when Garmin should be asked for this day: never fetched, or not final and not fresh."""
+    if row is None:
+        return True
+    return needs_update(row) and (now - fetched_at_utc(row)).total_seconds() >= REFRESH_AFTER_S
+
+
+def reset_throttle() -> None:
+    global _last_failure
+    _last_failure = None
+
+
+def load_days(session: Session, fetch_days: FetchDays | None, days: int = 30, today: date | None = None,
               force: bool = False) -> list[GarminDaily]:
-    """Return the last `days` days (oldest first), fetching only what isn't final yet.
+    """Return the cached rows of the last `days` days (oldest first), fetching what is due.
 
-    fetch_day=None means Garmin is unavailable: cached rows are returned as they are.
-    force=True refetches every day in the range.
+    fetch_days=None means Garmin is unavailable: cached rows are returned as they are.
+    force=True fetches every day in the range that is not final right now, ignoring the
+    waiting time (the refresh button).
     """
+    global _last_failure
     today = today or date.today()
     start = today - timedelta(days=days - 1)
     with _lock:
         cached = {r.day: r for r in session.exec(
             select(GarminDaily).where(GarminDaily.day >= start, GarminDaily.day <= today))}
-        changed = False
-        for i in range(days):
-            d = start + timedelta(days=i)
-            row = cached.get(d)
-            if fetch_day is None or (row is not None and is_final(row) and not force):
-                continue
-            ok, values = fetch_day(d.isoformat())
+        if fetch_days is None:
+            return [cached[d] for d in sorted(cached)]
+        now = utcnow()
+        wanted = [start + timedelta(days=i) for i in range(days)]
+        if force:
+            due = [d for d in wanted if d not in cached or needs_update(cached[d])]
+        elif _last_failure is not None and time.monotonic() - _last_failure < REFRESH_AFTER_S:
+            due = []
+        else:
+            due = [d for d in wanted if is_due(cached.get(d), now)]
+        if due:
+            ok, values = fetch_days(min(due).isoformat(), max(due).isoformat())
             if not ok:
-                continue
-            if row is None:
-                row = GarminDaily(day=d)
-                cached[d] = row
-            for k in FIELDS:
-                setattr(row, k, values.get(k))
-            row.fetched_at = utcnow()
-            session.add(row)
-            changed = True
-        if changed:
-            session.commit()
+                _last_failure = time.monotonic()
+            else:
+                _last_failure = None
+                for d in due:
+                    row = cached.get(d)
+                    if row is None:
+                        row = cached[d] = GarminDaily(day=d)
+                    for k, v in (values.get(d.isoformat()) or {}).items():
+                        if k in FIELDS:
+                            setattr(row, k, v)
+                    row.fetched_at = now  # also for a day Garmin has nothing for, so it is not asked again at once
+                    session.add(row)
+                session.commit()
     return [cached[d] for d in sorted(cached)]
+
