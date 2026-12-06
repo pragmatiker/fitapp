@@ -156,3 +156,17 @@ def test_old_db_gets_new_workout_column(tmp_path):
     assert "recorded_on_watch" in {c["name"] for c in inspect(old).get_columns("workout")}
     with Session(old) as s:
         assert crud.list_workouts(s, date(2026, 12, 1), date(2026, 12, 6))[0].recorded_on_watch is False
+
+
+def test_old_db_gets_target_weight_column(tmp_path):
+    from app.db import make_engine
+    old = make_engine(tmp_path / "old.db")
+    with old.begin() as conn:  # the settings table as it was before target_weight_kg existed
+        conn.exec_driver_sql("CREATE TABLE settings (id INTEGER PRIMARY KEY, kcal_target FLOAT NOT NULL, "
+                             "protein_pct FLOAT NOT NULL, carbs_pct FLOAT NOT NULL, fat_pct FLOAT NOT NULL, "
+                             "updated_at DATETIME NOT NULL)")
+        conn.exec_driver_sql("INSERT INTO settings VALUES (1, 2200, 30, 40, 30, '2026-12-06 10:00:00')")
+    init_db(old)
+    with Session(old) as s:
+        g = crud.get_goals(s)
+        assert g.kcal_target == 2200 and g.target_weight_kg is None

@@ -51,6 +51,7 @@ def init_db(bind=None) -> None:
 # create_all() never alters an existing table, so these are added by hand on startup.
 ADDED_COLUMNS = [
     ("workout", "recorded_on_watch", "BOOLEAN NOT NULL DEFAULT 0"),
+    ("settings", "target_weight_kg", "FLOAT"),
 ]
 
 
