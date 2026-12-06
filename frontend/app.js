@@ -167,13 +167,21 @@ function li(html, onDelete) {
   if (onDelete) { const b = document.createElement("button"); b.className = "del"; b.innerHTML = icon("x"); b.ariaLabel = "Löschen"; b.onclick = onDelete; el.append(b); }
   return el;
 }
-// Swipe a row to the left to delete it. Vertical movement stays a normal scroll (touch-action: pan-y in the CSS).
+// Swipe a row to the left and it stops with a red trash button docked at its right edge; only a tap on that button deletes.
+// Touching anywhere else (also the row itself) closes it. Vertical movement stays a normal scroll (touch-action: pan-y in the CSS).
+const SWIPE_OPEN = 70;   // px the row moves: trash button width plus gap, see style.css
+let openRow = null;
+const closeRow = () => { if (openRow) { openRow.style.transform = ""; openRow = null; } };
+document.addEventListener("pointerdown", e => { if (openRow && !e.target.closest(".trash")) closeRow(); }, true);
 function swipeToDelete(el, onDelete) {
-  let x0 = null, y0, dx, dir, limit;   // dir: null = undecided, "x" = swiping, "y" = scrolling
-  const reset = () => { el.style.transition = ""; el.style.transform = ""; el.classList.remove("armed"); x0 = null; };
+  const trash = Object.assign(document.createElement("button"), { className: "trash", innerHTML: icon("trash"), ariaLabel: "Löschen", tabIndex: -1 });
+  trash.onclick = () => { openRow = null; onDelete(); };
+  el.append(trash);
+  let x0 = null, y0, dx, dir;   // dir: null = undecided, "x" = swiping, "y" = scrolling
+  const settle = open => { el.style.transition = ""; el.style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : ""; openRow = open ? el : openRow === el ? null : openRow; x0 = null; };
   el.addEventListener("touchstart", e => {
-    if (e.touches.length !== 1) return reset();
-    ({ clientX: x0, clientY: y0 } = e.touches[0]); dx = 0; dir = null; limit = Math.min(120, el.offsetWidth * .35);
+    if (e.touches.length !== 1) return settle(false);
+    ({ clientX: x0, clientY: y0 } = e.touches[0]); dx = 0; dir = null;
   }, { passive: true });
   el.addEventListener("touchmove", e => {
     if (x0 == null || dir === "y") return;
@@ -184,17 +192,11 @@ function swipeToDelete(el, onDelete) {
       if (dir === "y") return;
       el.style.transition = "none";
     }
-    dx = Math.min(0, mx);
+    dx = Math.max(-SWIPE_OPEN, Math.min(0, mx));
     el.style.transform = `translateX(${dx}px)`;
-    el.classList.toggle("armed", -dx > limit);
   }, { passive: true });
-  el.addEventListener("touchend", () => {
-    if (dir !== "x" || x0 == null) return;
-    if (-dx <= limit) return reset();
-    x0 = null; el.style.transition = ""; el.style.transform = "translateX(-110%)";
-    onDelete();
-  });
-  el.addEventListener("touchcancel", reset);
+  el.addEventListener("touchend", () => { if (dir === "x" && x0 != null) settle(-dx > SWIPE_OPEN / 2); });
+  el.addEventListener("touchcancel", () => settle(false));
 }
 // Deletes at once and offers to put the entry back (a new row with the same values).
 async function deleteFood(f) {

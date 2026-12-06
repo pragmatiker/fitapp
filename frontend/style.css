@@ -45,12 +45,11 @@ fieldset.meal legend { width:100%; padding:0 6px; }
 .list li > .rowmacros { order:9; flex-basis:100%; margin-top:-4px; }
 .list li select.move { flex:none; width:40px; padding:4px 0; font-size:1rem; text-align:center; color:var(--muted); background:none; border:none;
   appearance:none; -webkit-appearance:none; height:36px; background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20V4.5M4.5 8 8 4.5 11.5 8M16 4v15.5M12.500 16l3.500 3.500 3.500-3.500'/%3E%3C/svg%3E") center / 24px no-repeat; }
-/* swipe left to delete (app.js swipeToDelete): the red area follows the row in from the right */
+/* swipe left to delete (app.js swipeToDelete): the row stops with the red trash button docked at its right edge */
 #foodGroups .list { overflow:hidden; border-radius:10px; }
 #foodGroups .list li { position:relative; touch-action:pan-y; transition:transform .2s; }
-#foodGroups .list li::after { content:"Löschen"; position:absolute; left:calc(100% + 6px); top:0; bottom:0; width:100vw; display:flex;
-  align-items:center; padding-left:14px; border-radius:10px 0 0 10px; background:var(--red); color:#fff; font-weight:600; opacity:.55; }
-#foodGroups .list li.armed::after { opacity:1; }
+#foodGroups .list li .trash { position:absolute; left:calc(100% + 6px); top:0; bottom:0; width:64px; padding:0; border-radius:10px; background:var(--red); color:#fff; }
+#foodGroups .list li .trash .icon { width:26px; height:26px; }
 .swipehint { display:none; text-align:center; margin:-6px 0 12px; }
 @media (hover:none) and (pointer:coarse) { #foodGroups .list li .del { display:none; } .swipehint { display:block; } }
 #toast button { margin-left:12px; padding:4px 10px; background:none; border:1px solid var(--muted); border-radius:8px; color:var(--fg); font-weight:600; }
