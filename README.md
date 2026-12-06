@@ -71,9 +71,9 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 | Trends | 30-day weight, eaten vs. burned, steps |
 
 ## Not verified yet
-- `garmin.fetch_activities` (cardio list) and `garmin.fetch_profile` (age) call the endpoints of Garmin's own client, but the
-  field names in the answers are not confirmed with a real key yet. Open `/api/garmin/check` on the running app: it calls both
-  and shows status and field names only, no values, so the output is safe to share.
+- Age: Garmin's profile settings carry no birth date, so `garmin.fetch_profile` reads the age from Garmin's fitness age
+  endpoint. Its field name is not confirmed with a real key yet. Open `/api/garmin/check` on the running app: it shows status
+  and field names only, no values, so the output is safe to share. The cardio list is confirmed with real data.
 - The Open Food Facts lookup and the AI calls were tested with mocked responses only.
 
 ## API (short)

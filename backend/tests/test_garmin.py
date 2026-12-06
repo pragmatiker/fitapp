@@ -51,27 +51,31 @@ def test_activities_error_or_odd_shape_is_empty(fake):
     assert garmin.fetch_activities("2026-12-06", "2026-12-06") == []
 
 
-def test_profile_age_nested_or_flat():
-    today = date(2026, 12, 6)
-    assert garmin.parse_profile({"userData": {"birthDate": "1985-12-07", "height": 180}}, today)["age"] == 40
-    assert garmin.parse_profile({"birthDate": "1985-12-06T00:00:00"}, today)["age"] == 41
-    assert garmin.parse_profile({"userData": {"birthDate": None}}, today)["age"] is None
-    assert garmin.parse_profile(["odd"], today) == {}
+FITNESS_TODAY = f"{garmin.FITNESS_AGE_PATH}/{date.today().isoformat()}"
 
 
-def test_profile_cached_only_when_it_has_an_age(fake):
-    api = fake({garmin.PROFILE_PATH: {"userData": {}}})
-    garmin.fetch_profile(); garmin.fetch_profile()
+def test_age_from_fitness_age_is_cached(fake):
+    api = fake({FITNESS_TODAY: {"chronologicalAge": 41, "fitnessAge": 35.2}})
+    assert garmin.fetch_profile() == {"age": 41}
+    garmin.fetch_profile()
+    assert len(api.calls) == 1
+    assert garmin.parse_fitness_age({"data": [{"chronologicalAge": 41.0}]}) == 41
+
+
+def test_no_age_is_not_cached(fake):
+    api = fake({FITNESS_TODAY: RuntimeError("403")})
+    assert garmin.fetch_profile() == {}
+    api.responses[FITNESS_TODAY] = {"fitnessAge": None}
+    assert garmin.fetch_profile() == {}
     assert len(api.calls) == 2
-    api.responses[garmin.PROFILE_PATH] = {"userData": {"birthDate": "1985-01-01"}}
-    garmin.fetch_profile(); garmin.fetch_profile()
-    assert len(api.calls) == 3
 
 
 def test_check_reports_structure_without_values(fake):
-    fake({garmin.ACTIVITIES_PATH: [ACTIVITY], garmin.PROFILE_PATH: RuntimeError("boom")})
+    fake({garmin.ACTIVITIES_PATH: [ACTIVITY], garmin.PROFILE_PATH: RuntimeError("boom"),
+          f"{garmin.FITNESS_AGE_PATH}/2026-12-06": {"chronologicalAge": 41, "components": {"bmi": {"value": 27.5}}}})
     out = garmin.check("2026-12-01", "2026-12-06")
-    assert out["activities"]["count"] == 1 and "calories" in out["activities"]["item_keys"]
+    assert out["activities"]["shape"]["list_of"] == 1 and out["activities"]["shape"]["first"]["calories"] == "int"
     assert "kcal" in out["activities"]["fields_found"]
     assert out["profile"] == {"ok": False, "http_status": None}
-    assert "Lauf" not in str(out)
+    assert out["fitness_age"]["age_found"] and out["fitness_age"]["shape"]["components"] == {"bmi": {"value": "float"}}
+    assert "Lauf" not in str(out) and "41" not in str(out) and "27.5" not in str(out)
