@@ -181,8 +181,8 @@ def delete_workout(session: Session, workout_id: int) -> None:
 def day_summaries(session: Session, start: date, end: date) -> list[DaySummary]:
     """One row per day in [start, end] with intake, Garmin burn, logged strength kcal and balance.
 
-    Note: if a strength session was also recorded as an activity on the watch, its calories
-    are already in kcal_garmin and get counted twice. The UI should say so.
+    Sessions marked recorded_on_watch are left out of kcal_strength: the watch already put their
+    calories into kcal_garmin. A session recorded on the watch but not marked is counted twice.
     """
     intake = {r[0]: r[1:] for r in session.exec(
         select(FoodLog.day, func.sum(FoodLog.kcal), func.sum(FoodLog.protein_g),
@@ -190,7 +190,8 @@ def day_summaries(session: Session, start: date, end: date) -> list[DaySummary]:
         .where(FoodLog.day >= start, FoodLog.day <= end).group_by(FoodLog.day))}
     strength: dict[date, float] = defaultdict(float)
     for d, kcal in session.exec(select(Workout.day, func.sum(Workout.kcal))
-                                .where(Workout.day >= start, Workout.day <= end).group_by(Workout.day)):
+                                .where(Workout.day >= start, Workout.day <= end,
+                                       col(Workout.recorded_on_watch).is_(False)).group_by(Workout.day)):
         strength[d] = kcal
     garmin = {g.day: g for g in session.exec(
         select(GarminDaily).where(GarminDaily.day >= start, GarminDaily.day <= end))}

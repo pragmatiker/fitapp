@@ -39,10 +39,27 @@ engine = make_engine()
 
 
 def init_db(bind=None) -> None:
-    """Create all tables. Call once at app startup (e.g. in the FastAPI lifespan)."""
+    """Create all tables and add columns that are new since the DB file was made. Call once at app startup (e.g. in the FastAPI lifespan)."""
     from . import models  # noqa: F401  (registers the tables on SQLModel.metadata)
 
-    SQLModel.metadata.create_all(bind or engine)
+    bind = bind or engine
+    SQLModel.metadata.create_all(bind)
+    _add_missing_columns(bind)
+
+
+# Columns added after the first release: (table, column, SQL type and default).
+# create_all() never alters an existing table, so these are added by hand on startup.
+ADDED_COLUMNS = [
+    ("workout", "recorded_on_watch", "BOOLEAN NOT NULL DEFAULT 0"),
+]
+
+
+def _add_missing_columns(bind) -> None:
+    with bind.begin() as conn:
+        for table, column, ddl in ADDED_COLUMNS:
+            existing = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            if column not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
 def get_session() -> Iterator[Session]:

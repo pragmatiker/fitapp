@@ -1,5 +1,5 @@
 // Caches the app shell so it opens instantly; API calls always go to the network.
-const CACHE = "fitapp-v2";
+const CACHE = "fitapp-v3";
 const SHELL = ["/", "/index.html", "/style.css", "/app.js", "/manifest.json", "/icons/icon.svg"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))));
 self.addEventListener("activate", e => e.waitUntil(

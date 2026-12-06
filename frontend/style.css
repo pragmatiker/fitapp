@@ -41,3 +41,5 @@ nav button span { display:block; font-size:.7rem; } nav button.active { opacity:
 .exrow { display:grid; grid-template-columns:2fr 1fr 1fr 1fr auto; gap:6px; margin-bottom:6px; }
 .exrow input { padding:8px; }
 .exrow .del { background:none; color:var(--muted); padding:0 4px; }
+label.check { display:flex; align-items:center; gap:8px; color:var(--fg); }
+label.check input { width:auto; margin:0; }

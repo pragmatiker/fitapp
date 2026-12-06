@@ -67,15 +67,16 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 | Barcode lookup | Your own DB first, then Open Food Facts (saved for next time) |
 | New products | Photo of the nutrition label, AI reads per-100 g values, you check them, saved with the barcode, so no photo needed next time |
 | Typed meals | AI estimate ("3 Rühreier mit Speck"), confirm to log |
-| Strength workouts | Type, intensity, duration, exercises (sets/reps/+kg); kcal estimated from MET × body weight × time |
+| Strength workouts | Type, intensity, duration, exercises (sets/reps/+kg); kcal estimated from MET × body weight × time; sessions also recorded on the watch are not counted twice |
 | Trends | 30-day weight, eaten vs. burned, steps |
 
 ## Not verified yet
-- `garmin.fetch_activities` (cardio list) and `garmin.fetch_profile` (age) use the usual Garmin Connect endpoints. Whether the
-  Personal API key allows them is untested; they quietly return nothing if not.
+- `garmin.fetch_activities` (cardio list) and `garmin.fetch_profile` (age) call the endpoints of Garmin's own client, but the
+  field names in the answers are not confirmed with a real key yet. Open `/api/garmin/check` on the running app: it calls both
+  and shows status and field names only, no values, so the output is safe to share.
 - The Open Food Facts lookup and the AI calls were tested with mocked responses only.
 
 ## API (short)
 `GET /api/summary?date=` · `GET /api/trends?days=30` · `GET /api/foods/barcode/{code}` · `POST /api/foods/label` (photo) ·
 `POST /api/foods` · `GET /api/foods?q=` · `POST /api/food-log` · `POST /api/food-log/barcode` · `POST /api/food-log/estimate` ·
-`POST /api/workouts` · `GET /api/workouts` · `GET /api/garmin/activities` · `GET /api/profile`
+`POST /api/workouts` · `GET /api/workouts` · `GET /api/garmin/activities` · `GET /api/garmin/check` · `GET /api/profile`
