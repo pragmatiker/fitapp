@@ -37,6 +37,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
   if (b.dataset.tab === "trends") loadTrends();
+  if (b.dataset.tab === "goals") loadGoals();
   if (b.dataset.tab !== "food") stopScan(); else drawMealPick();
   if (b.dataset.tab === "today") goToday();  // "Heute" always means today, whatever day was picked before
 });
@@ -57,6 +58,60 @@ function drawMealPick() {
 drawMealPick();
 
 const nowTime = () => day === iso(new Date()) ? new Date().toTimeString().slice(0, 5) : null;
+
+// ---------- goals: rings on the Heute tab and the Ziele form ----------
+const RINGS = [  // key in summary.intake, key in goals, label, unit, colour
+  ["kcal", "kcal_target", "Kalorien", "kcal", "#22c55e"], ["carbs_g", "carbs_g", "Carbs", "g", "#14b8a6"],
+  ["fat_g", "fat_g", "Fett", "g", "#a855f7"], ["protein_g", "protein_g", "Protein", "g", "#f59e0b"]];
+const R = 42, CIRC = 2 * Math.PI * R;
+function ring(label, unit, colour, eaten, target) {
+  eaten = Math.round(eaten || 0);
+  const left = target == null ? null : Math.round(target) - eaten, over = left != null && left < 0;
+  const part = target ? Math.min(eaten / target, 1) : 0;
+  const el = Object.assign(document.createElement("div"), { className: "ring" });
+  el.innerHTML = `<b style="color:${colour}">${label}</b>
+    <svg viewBox="0 0 100 100" role="img" aria-label="${label}: ${eaten} ${unit}${target == null ? "" : " von " + Math.round(target)}">
+      <circle class="track" cx="50" cy="50" r="${R}" fill="none" stroke-width="9"/>
+      <circle ${over ? 'class="over"' : `stroke="${colour}"`} cx="50" cy="50" r="${R}" fill="none" stroke-width="9" stroke-linecap="round"
+        stroke-dasharray="${part * CIRC} ${CIRC}" transform="rotate(-90 50 50)"/>
+      <text x="50" y="${target == null ? 57 : 52}" text-anchor="middle">${fmt(eaten)}</text>
+      ${target == null ? "" : `<text class="of" x="50" y="67" text-anchor="middle">/${fmt(target)} ${unit}</text>`}
+    </svg>
+    <small class="${over ? "warn" : ""}">${left == null ? unit : over ? `${fmt(-left)} ${unit} drüber` : `noch ${fmt(left)} ${unit}`}</small>`;
+  return el;
+}
+function drawRings(intake, goals) {
+  $("#rings").replaceChildren(...RINGS.map(([k, g, label, unit, colour]) => ring(label, unit, colour, intake[k], goals ? goals[g] : null)));
+  $("#goalsHint").hidden = !!goals;
+}
+const openTab = name => document.querySelector(`nav button[data-tab=${name}]`).click();
+$("#goalsHint").onclick = () => openTab("goals");
+
+const GOAL_FIELDS = ["kcal_target", "protein_pct", "carbs_pct", "fat_pct"];
+function goalsPreview() {
+  const f = $("#goalsForm"), v = Object.fromEntries(GOAL_FIELDS.map(k => [k, +f.elements[k].value || 0]));
+  const sum = v.protein_pct + v.carbs_pct + v.fat_pct, g = (pct, per) => fmt(v.kcal_target * pct / 100 / per);
+  $("#goalsPreview").textContent = (sum === 100 ? "Summe 100 % ✓" : `Summe ${fmt(sum)} %, es müssen 100 % sein`)
+    + (v.kcal_target ? ` · Protein ${g(v.protein_pct, 4)} g · Carbs ${g(v.carbs_pct, 4)} g · Fett ${g(v.fat_pct, 9)} g` : "");
+  return sum === 100 ? v : null;
+}
+async function loadGoals() {
+  try {
+    const g = await api("/settings");
+    if (g) for (const k of GOAL_FIELDS) $("#goalsForm").elements[k].value = g[k];
+    goalsPreview();
+  } catch (e) { toast("Fehler: " + e.message); }
+}
+$("#goalsForm").oninput = goalsPreview;
+$("#goalsForm").onsubmit = async e => {
+  e.preventDefault();
+  const v = goalsPreview();
+  if (!v) { toast("Protein, Carbs und Fett müssen zusammen 100 % ergeben"); return; }
+  try {
+    await api("/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(v) });
+    toast("Ziele gespeichert ✓"); await refresh(); openTab("today");
+  } catch (err) { toast("Fehler: " + err.message); }
+};
 
 // ---------- today ----------
 function li(html, onDelete) {
@@ -107,7 +162,7 @@ async function refresh() {
   $("#kcalOut").textContent = fmt(s.burned.total);
   const bal = $("#kcalBal"); bal.textContent = s.balance == null ? "–" : (s.balance > 0 ? "+" : "") + fmt(s.balance);
   bal.className = "big " + (s.balance == null ? "" : s.balance > 0 ? "pos" : "neg");
-  $("#mP").textContent = fmt(s.intake.protein_g); $("#mC").textContent = fmt(s.intake.carbs_g); $("#mF").textContent = fmt(s.intake.fat_g);
+  drawRings(s.intake, s.goals);
   $("#steps").textContent = fmt(s.steps); $("#weight").textContent = s.weight_kg ? s.weight_kg.toFixed(1) : "–";
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
   drawFood(s.food);

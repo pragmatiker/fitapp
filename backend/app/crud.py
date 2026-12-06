@@ -17,8 +17,11 @@ from .models import (
     FoodLogFromBarcode,
     FoodLogUpdate,
     GarminDaily,
+    GoalsRead,
+    GoalsUpdate,
     Intensity,
     LogSource,
+    Settings,
     Workout,
     WorkoutCreate,
     WorkoutExercise,
@@ -187,6 +190,33 @@ def delete_workout(session: Session, workout_id: int) -> None:
         raise NotFound(f"workout {workout_id}")
     session.delete(workout)
     session.commit()
+
+
+# --------------------------------------------------------------------------- settings
+KCAL_PER_G = {"protein": 4, "carbs": 4, "fat": 9}
+
+
+def _goals(row: Settings) -> GoalsRead:
+    grams = {f"{m}_g": round(row.kcal_target * getattr(row, f"{m}_pct") / 100 / k) for m, k in KCAL_PER_G.items()}
+    return GoalsRead(**row.model_dump(include=set(GoalsUpdate.model_fields)), **grams)
+
+
+def get_goals(session: Session) -> GoalsRead | None:
+    row = session.get(Settings, 1)
+    return _goals(row) if row else None
+
+
+def save_goals(session: Session, data: GoalsUpdate) -> GoalsRead:
+    total = data.protein_pct + data.carbs_pct + data.fat_pct
+    if abs(total - 100) > 0.01:
+        raise ValueError(f"protein, carbs and fat must add up to 100 % (got {total:g} %)")
+    row = session.get(Settings, 1) or Settings(id=1, **data.model_dump())
+    row.sqlmodel_update(data.model_dump())
+    row.updated_at = utcnow()
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return _goals(row)
 
 
 # --------------------------------------------------------------------------- summaries

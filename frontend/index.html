@@ -26,10 +26,9 @@
         <div><span class="big" id="kcalOut">–</span><small>verbrannt</small></div>
         <div><span class="big" id="kcalBal">–</span><small>Bilanz</small></div>
       </div>
-      <div class="card macros">
-        <div><b id="mP">–</b><small>Protein g</small></div>
-        <div><b id="mC">–</b><small>Carbs g</small></div>
-        <div><b id="mF">–</b><small>Fett g</small></div>
+      <div class="card">
+        <div id="rings" class="rings"></div>
+        <button id="goalsHint" class="link" hidden>Ziele festlegen, um zu sehen, was noch offen ist</button>
       </div>
       <div class="card stats">
         <div><b id="steps">–</b><small>Schritte</small></div>
@@ -152,6 +151,22 @@
       </form>
     </section>
 
+    <!-- GOALS -->
+    <section id="tab-goals" class="tab">
+      <form id="goalsForm" class="card">
+        <h2>Tagesziele</h2>
+        <label>Kalorien pro Tag (kcal) <input name="kcal_target" type="number" inputmode="numeric" min="1" step="1" required></label>
+        <div class="grid3">
+          <label>Protein % <input name="protein_pct" type="number" inputmode="decimal" min="0" max="100" step="1" required></label>
+          <label>Carbs % <input name="carbs_pct" type="number" inputmode="decimal" min="0" max="100" step="1" required></label>
+          <label>Fett % <input name="fat_pct" type="number" inputmode="decimal" min="0" max="100" step="1" required></label>
+        </div>
+        <p class="muted" id="goalsPreview"></p>
+        <button class="primary">Speichern</button>
+        <p class="muted">Gerechnet wird mit 4 kcal pro g Protein und Carbs und 9 kcal pro g Fett.</p>
+      </form>
+    </section>
+
     <!-- TRENDS -->
     <section id="tab-trends" class="tab">
       <div class="card"><h2>Gewicht</h2><canvas id="chartWeight"></canvas></div>
@@ -165,6 +180,7 @@
     <button data-tab="food">🍳<span>Essen</span></button>
     <button data-tab="workout">💪<span>Training</span></button>
     <button data-tab="trends">📈<span>Verlauf</span></button>
+    <button data-tab="goals">🎯<span>Ziele</span></button>
   </nav>
 
   <div id="toast" hidden></div>
