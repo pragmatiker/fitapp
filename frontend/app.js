@@ -21,6 +21,7 @@ const api = async (path, opts = {}) => {
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const toast = msg => { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 2500); };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;  // icon set: see index.html
 const fmt = n => n == null ? "–" : Math.round(n).toLocaleString("de-DE");
 
 // ---------- date handling ----------
@@ -121,7 +122,7 @@ $("#goalsForm").onsubmit = async e => {
 function li(html, onDelete) {
   const el = document.createElement("li");
   el.innerHTML = html;
-  if (onDelete) { const b = document.createElement("button"); b.className = "del"; b.textContent = "✕"; b.onclick = onDelete; el.append(b); }
+  if (onDelete) { const b = document.createElement("button"); b.className = "del"; b.innerHTML = icon("x"); b.ariaLabel = "Löschen"; b.onclick = onDelete; el.append(b); }
   return el;
 }
 function fillList(sel, items, render, empty) {
@@ -144,7 +145,7 @@ function drawFood(food) {
       const el = li(`<span>${esc(f.name)}<small>${f.grams == null ? "" : fmt(f.grams) + " g<br>"}${macros(f.protein_g, f.carbs_g, f.fat_g)}</small></span><b>${fmt(f.kcal)} kcal</b>`,
         async () => { await api(`/food-log/${f.id}`, { method: "DELETE" }); refresh(); });
       const move = Object.assign(document.createElement("select"), { className: "move", ariaLabel: "Mahlzeit ändern" });
-      move.innerHTML = `<option value="" hidden>⇅</option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+      move.innerHTML = `<option value="" hidden></option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
       move.onchange = async () => {
         try { await api(`/food-log/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ meal: move.value }) }); }
         catch (e) { toast("Fehler: " + e.message); }
@@ -308,7 +309,7 @@ $("#labelPhoto").onchange = async e => {
     fillLabelForm(r); labelSource = "ai_label";
     const missing = Object.keys(LABEL_NAMES).filter(k => r[k] == null).map(k => LABEL_NAMES[k]);
     const pct = Math.round((r.confidence ?? 0) * 100);
-    $("#labelConfidence").textContent = (pct < 70 ? "⚠️ Unsicher gelesen, bitte genau prüfen" : "Bitte prüfen")
+    $("#labelConfidence").textContent = (pct < 70 ? "Unsicher gelesen, bitte genau prüfen" : "Bitte prüfen")
       + `. Lesesicherheit: ${pct} %.` + (missing.length ? ` Nicht lesbar: ${missing.join(", ")}.` : "");
   } catch (err) { $("#labelConfidence").textContent = "Konnte nicht gelesen werden: " + err.message + ". Werte bitte von Hand eintragen."; }
   e.target.value = "";
@@ -359,7 +360,7 @@ function addExerciseRow(ex = {}) {
     <input type="number" inputmode="numeric" placeholder="Sätze" data-k="sets">
     <input type="number" inputmode="numeric" placeholder="Wdh." data-k="reps">
     <input type="number" inputmode="decimal" step="0.5" placeholder="+kg" data-k="added_weight_kg">
-    <button type="button" class="del">✕</button>`;
+    <button type="button" class="del" aria-label="Übung entfernen">${icon("x")}</button>`;
   row.querySelector(".del").onclick = () => row.remove();
   $("#exercises").append(row);
 }
