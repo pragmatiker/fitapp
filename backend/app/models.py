@@ -1,0 +1,235 @@
+"""Database tables (SQLModel).
+
+FoodItem        Food catalog keyed by barcode (EAN). Nutrition per 100 g, as printed on the pack.
+                Filled manually or from an AI read of a nutrition-label photo, so the next scan
+                of the same barcode needs no photo.
+FoodLog         What was eaten: from the catalog (barcode + grams), from an AI text estimate,
+                or typed in by hand. Macros are stored on the entry so later catalog edits
+                don't rewrite history.
+Workout         A strength / calisthenics / CrossFit session, with estimated or manual kcal.
+WorkoutExercise The exercises of a workout (sets, reps, added weight, hold time).
+GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight).
+
+Each table also has *Create / *Read / *Update models for the API layer.
+"""
+
+from datetime import date, datetime, time, timezone
+from enum import Enum
+from typing import Optional
+
+from sqlmodel import Field, Relationship, SQLModel
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# --------------------------------------------------------------------------- enums
+class FoodSource(str, Enum):
+    manual = "manual"
+    ai_label = "ai_label"   # read from a nutrition-label photo
+    import_ = "import"      # e.g. Open Food Facts
+
+
+class LogSource(str, Enum):
+    catalog = "catalog"     # barcode + grams
+    ai_text = "ai_text"     # free-text meal estimated by AI
+    manual = "manual"
+
+
+class Meal(str, Enum):
+    breakfast = "breakfast"
+    lunch = "lunch"
+    dinner = "dinner"
+    snack = "snack"
+
+
+class WorkoutType(str, Enum):
+    calisthenics = "calisthenics"
+    crossfit = "crossfit"
+    weights = "weights"
+    mobility = "mobility"
+
+
+class Intensity(str, Enum):
+    light = "light"
+    moderate = "moderate"
+    vigorous = "vigorous"
+
+
+# --------------------------------------------------------------------------- food catalog
+class FoodItemBase(SQLModel):
+    barcode: str = Field(index=True, unique=True, max_length=32)
+    name: str
+    brand: str | None = None
+    kcal_100g: float = Field(ge=0)
+    protein_100g: float = Field(default=0, ge=0)
+    carbs_100g: float = Field(default=0, ge=0)
+    sugar_100g: float | None = Field(default=None, ge=0)
+    fat_100g: float = Field(default=0, ge=0)
+    sat_fat_100g: float | None = Field(default=None, ge=0)
+    fiber_100g: float | None = Field(default=None, ge=0)
+    salt_100g: float | None = Field(default=None, ge=0)
+    serving_g: float | None = Field(default=None, gt=0)   # typical portion, pre-fills the grams field
+    source: FoodSource = FoodSource.manual
+
+
+class FoodItem(FoodItemBase, table=True):
+    __tablename__ = "food_item"
+    id: int | None = Field(default=None, primary_key=True)
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class FoodItemCreate(FoodItemBase):
+    pass
+
+
+class FoodItemUpdate(SQLModel):
+    name: str | None = None
+    brand: str | None = None
+    kcal_100g: float | None = Field(default=None, ge=0)
+    protein_100g: float | None = Field(default=None, ge=0)
+    carbs_100g: float | None = Field(default=None, ge=0)
+    sugar_100g: float | None = Field(default=None, ge=0)
+    fat_100g: float | None = Field(default=None, ge=0)
+    sat_fat_100g: float | None = Field(default=None, ge=0)
+    fiber_100g: float | None = Field(default=None, ge=0)
+    salt_100g: float | None = Field(default=None, ge=0)
+    serving_g: float | None = Field(default=None, gt=0)
+    source: FoodSource | None = None
+
+
+class FoodItemRead(FoodItemBase):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+
+# --------------------------------------------------------------------------- food log
+class FoodLogBase(SQLModel):
+    day: date = Field(index=True)
+    eaten_at: time | None = None   # local time of day
+    meal: Meal | None = None
+    name: str
+    grams: float | None = Field(default=None, gt=0)
+    kcal: float = Field(ge=0)
+    protein_g: float = Field(default=0, ge=0)
+    carbs_g: float = Field(default=0, ge=0)
+    fat_g: float = Field(default=0, ge=0)
+    note: str | None = None
+
+
+class FoodLog(FoodLogBase, table=True):
+    __tablename__ = "food_log"
+    id: int | None = Field(default=None, primary_key=True)
+    food_item_id: int | None = Field(default=None, foreign_key="food_item.id", ondelete="SET NULL", index=True)
+    source: LogSource = LogSource.manual
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class FoodLogCreate(FoodLogBase):
+    """Manual or AI-estimated entry with explicit macros."""
+    source: LogSource = LogSource.manual
+
+
+class FoodLogFromBarcode(SQLModel):
+    """Entry from the catalog: macros are computed from per-100g values x grams."""
+    day: date
+    barcode: str
+    grams: float = Field(gt=0)
+    meal: Meal | None = None
+    eaten_at: time | None = None   # local time of day
+    note: str | None = None
+
+
+class FoodLogRead(FoodLogBase):
+    id: int
+    food_item_id: int | None
+    source: LogSource
+    created_at: datetime
+
+
+# --------------------------------------------------------------------------- workouts
+class WorkoutExerciseBase(SQLModel):
+    exercise: str
+    sets: int | None = Field(default=None, ge=0)
+    reps: int | None = Field(default=None, ge=0)
+    added_weight_kg: float | None = None   # 0/None = bodyweight only; negative = assisted
+    duration_s: int | None = Field(default=None, ge=0)  # holds, planks, AMRAP
+    note: str | None = None
+
+
+class WorkoutExercise(WorkoutExerciseBase, table=True):
+    __tablename__ = "workout_exercise"
+    id: int | None = Field(default=None, primary_key=True)
+    workout_id: int = Field(foreign_key="workout.id", ondelete="CASCADE", index=True)
+    position: int = 0
+    workout: Optional["Workout"] = Relationship(back_populates="exercises")
+
+
+class WorkoutExerciseRead(WorkoutExerciseBase):
+    id: int
+    position: int
+
+
+class WorkoutBase(SQLModel):
+    day: date = Field(index=True)
+    title: str
+    workout_type: WorkoutType = WorkoutType.calisthenics
+    intensity: Intensity = Intensity.moderate
+    duration_min: float = Field(gt=0)
+    body_weight_kg: float | None = Field(default=None, gt=0)
+    note: str | None = None
+
+
+class Workout(WorkoutBase, table=True):
+    __tablename__ = "workout"
+    id: int | None = Field(default=None, primary_key=True)
+    kcal: float = Field(ge=0)
+    kcal_is_manual: bool = False
+    created_at: datetime = Field(default_factory=utcnow)
+    exercises: list["WorkoutExercise"] = Relationship(
+        back_populates="workout",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan", "order_by": "WorkoutExercise.position"},
+    )
+
+
+class WorkoutCreate(WorkoutBase):
+    kcal: float | None = Field(default=None, ge=0)  # leave empty to estimate from MET x body weight x time
+    exercises: list[WorkoutExerciseBase] = []
+
+
+class WorkoutRead(WorkoutBase):
+    id: int
+    kcal: float
+    kcal_is_manual: bool
+    created_at: datetime
+    exercises: list[WorkoutExerciseRead] = []
+
+
+# --------------------------------------------------------------------------- garmin cache
+class GarminDaily(SQLModel, table=True):
+    __tablename__ = "garmin_daily"
+    day: date = Field(primary_key=True)
+    steps: int | None = None
+    kcal_total: float | None = None
+    kcal_active: float | None = None
+    kcal_bmr: float | None = None
+    weight_kg: float | None = None
+    fetched_at: datetime = Field(default_factory=utcnow)
+
+
+# --------------------------------------------------------------------------- summaries
+class DaySummary(SQLModel):
+    """Calorie balance for one day: eaten vs. Garmin burn + logged strength work."""
+    day: date
+    kcal_in: float = 0
+    protein_g: float = 0
+    carbs_g: float = 0
+    fat_g: float = 0
+    kcal_garmin: float | None = None
+    kcal_strength: float = 0
+    steps: int | None = None
+    weight_kg: float | None = None
+    balance: float | None = None   # kcal_in - kcal_garmin - kcal_strength; negative = deficit
