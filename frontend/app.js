@@ -579,14 +579,14 @@ function addExerciseBlock() {
   const box = document.createElement("div"); box.className = "exbox";
   box.innerHTML = `<div class="exhead"><input class="exname" list="exList" placeholder="Übung" autocomplete="off">
       <span class="chip"></span>
-      <select class="kindsel" aria-label="Messart">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+      <select class="kindsel" aria-label="Messart"><option value="auto">Messart: automatisch</option>${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
       <button type="button" class="del" aria-label="Übung entfernen">${icon("x")}</button></div>
     <div class="exlast" hidden><span></span><button type="button" class="takeover">Übernehmen</button></div>
     <div class="sethead"></div><div class="exsets"></div>
     <div class="exbtns"><button type="button" data-a="add">+ Satz</button><button type="button" data-a="copy">Wie letzter Satz</button><button type="button" data-a="less">− Satz</button></div>
     <p class="muted exsum"></p>`;
   const q = sel => box.querySelector(sel);
-  const st = { ex: null, kind: "weight_reps", prog: null };
+  const st = { ex: null, kind: "auto", prog: null };   // "auto": a new exercise whose kind the server guesses from the sets
   const rows = () => [...box.querySelectorAll(".setrow")];
   const read = r => ({ reps: num(r.querySelector('[data-k="reps"]')?.value), weight_kg: num(r.querySelector('[data-k="weight_kg"]')?.value),
                        duration_s: num(r.querySelector('[data-k="duration_s"]')?.value) });
@@ -604,7 +604,7 @@ function addExerciseBlock() {
     if (st.kind === "weight_reps") {
       const best = Math.max(0, ...done.map(s => est1rm(s.reps, s.weight_kg) ?? 0)), t = done.reduce((a, s) => a + (s.weight_kg > 0 ? s.reps * s.weight_kg : 0), 0);
       sum.textContent = best ? `Geschätztes 1RM bester Satz: ${fmt(best)} kg · Tonnage ${fmt(t)} kg` : "";
-    } else if (st.kind === "max_reps") sum.textContent = done.length ? `Wiederholungen gesamt: ${done.reduce((a, s) => a + s.reps, 0)}` : "";
+    } else if (st.kind === "max_reps" || st.kind === "auto") sum.textContent = done.length ? `Wiederholungen gesamt: ${done.reduce((a, s) => a + s.reps, 0)}` : "";
     else sum.textContent = done.length ? `Gesamtzeit: ${done.reduce((a, s) => a + s.duration_s, 0)} s` : "";
   }
   function addSet(v = {}, ph = {}) {
@@ -622,11 +622,11 @@ function addExerciseBlock() {
     const all = rows().map(read), prev = all[all.length - 1] ?? st.prog?.last?.sets[all.length] ?? {};
     return { reps: prev.reps ?? undefined, weight_kg: prev.weight_kg ?? undefined, duration_s: prev.duration_s ?? undefined };
   }
-  function layout() {   // column headers and input kind follow the exercise's measure
-    q(".sethead").innerHTML = `<span>#</span>` + (st.kind === "time" ? "<span>Sekunden</span>" : `<span>Wdh.</span><span>${st.kind === "max_reps" ? "± kg" : "kg"}</span>`) + "<span></span><span></span>";
+  function head() {   // column headers follow the exercise's measure
+    q(".sethead").innerHTML = `<span>#</span>` + (st.kind === "time" ? "<span>Sekunden</span>" : `<span>Wdh.</span><span>${st.kind === "max_reps" || st.kind === "auto" ? "± kg" : "kg"}</span>`) + "<span></span><span></span>";
     q(".sethead").className = "sethead" + (st.kind === "time" ? " time" : ""); q(".exsets").className = "exsets" + (st.kind === "time" ? " time" : "");
-    q(".exsets").replaceChildren(); addSet();
   }
+  function layout() { head(); q(".exsets").replaceChildren(); addSet(); }
   async function resolve() {
     const name = q(".exname").value.trim();
     st.ex = name ? await api(`/exercises/resolve?name=${encodeURIComponent(name)}`).catch(() => null) : null;   // spelling, abbreviations, aliases
@@ -648,7 +648,10 @@ function addExerciseBlock() {
     update();
   }
   q(".exname").onchange = resolve;
-  q(".kindsel").onchange = () => { st.kind = q(".kindsel").value; layout(); };
+  q(".kindsel").onchange = () => {   // only the hold kind has other inputs; otherwise keep what was typed
+    const wasTime = st.kind === "time"; st.kind = q(".kindsel").value;
+    if (wasTime !== (st.kind === "time")) layout(); else { head(); update(); }
+  };
   q(".takeover").onclick = () => {
     q(".exsets").replaceChildren();
     for (const s of st.prog.last.sets) addSet({ reps: s.reps, weight_kg: s.weight_kg, duration_s: s.duration_s });
@@ -662,7 +665,7 @@ function addExerciseBlock() {
   };
   box.getSets = () => rows().map(read).filter(filled)
     .map(s => ({ reps: s.reps, weight_kg: s.weight_kg, duration_s: s.duration_s }));
-  box.getExercise = () => ({ exercise: st.ex?.name ?? q(".exname").value.trim(), kind: st.ex ? null : st.kind, sets: box.getSets() });
+  box.getExercise = () => ({ exercise: st.ex?.name ?? q(".exname").value.trim(), kind: st.ex || st.kind === "auto" ? null : st.kind, sets: box.getSets() });
   $("#exercises").append(box);
   layout(); resolve();
   q(".exname").focus();
