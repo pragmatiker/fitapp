@@ -45,7 +45,7 @@ def summary(day: date = Query(default_factory=date.today, alias="date"), refresh
 
 
 @router.get("/trends")
-def trends(days: int = Query(30, ge=2, le=365), session: Session = Depends(get_session)):
+def trends(days: int = Query(30, ge=1, le=365), session: Session = Depends(get_session)):
     load_days(session, _fetcher(), days=days)
     end = date.today()
     rows = crud.day_summaries(session, end - timedelta(days=days - 1), end)
@@ -60,7 +60,7 @@ def trends(days: int = Query(30, ge=2, le=365), session: Session = Depends(get_s
 
 
 @router.get("/outlook")
-def outlook(days: int = Query(28, ge=14, le=90), session: Session = Depends(get_session)):
+def outlook(days: int = Query(28, ge=14, le=365), session: Session = Depends(get_session)):
     """Target weight outlook: expected change from the logged balance vs. the trend of the weigh-ins."""
     load_days(session, _fetcher(), days=days + 1)
     return crud.weight_outlook(session, date.today(), days)
