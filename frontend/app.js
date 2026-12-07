@@ -543,31 +543,150 @@ $("#mealLog").onclick = async () => {
 
 // ---------- workouts ----------
 const INTENSITY = { light: "locker", moderate: "mittel", vigorous: "hart" };
-function addExerciseRow(ex = {}) {
-  const row = document.createElement("div"); row.className = "exrow";
-  row.innerHTML = `<input placeholder="Übung" value="${esc(ex.exercise)}" data-k="exercise">
-    <input type="number" inputmode="numeric" placeholder="Sätze" data-k="sets">
-    <input type="number" inputmode="numeric" placeholder="Wdh." data-k="reps">
-    <input type="number" inputmode="decimal" step="0.5" placeholder="+kg" data-k="added_weight_kg">
-    <button type="button" class="del" aria-label="Übung entfernen">${icon("x")}</button>`;
-  row.querySelector(".del").onclick = () => row.remove();
-  $("#exercises").append(row);
+const KIND = { weight_reps: "Gewicht × Wdh.", max_reps: "Max. Wdh.", time: "Zeit" };
+// Same spelling folding as crud.exercise_key: "Back Squats" and "back squat" are one exercise.
+const exKey = name => {
+  const w = name.toLowerCase().split(/\s+/).filter(Boolean);
+  const last = w[w.length - 1];
+  if (last && last.length > 3 && last.endsWith("s") && !last.endsWith("ss")) w[w.length - 1] = last.slice(0, -1);
+  return w.join(" ");
+};
+const est1rm = (reps, kg) => !reps || !kg || kg <= 0 ? null : reps === 1 ? kg : kg * (1 + reps / 30);
+const num = v => v === "" || v == null ? null : +v;
+const kgText = n => n.toLocaleString("de-DE");
+let exerciseLib = [];                 // library from /api/exercises: suggestions, and the kind of known exercises
+const progressCache = new Map();      // exercise id -> /api/exercises/{id}/progress (records and last session)
+async function loadExercises() {
+  try { exerciseLib = await api("/exercises"); } catch { return; }
+  progressCache.clear();
+  $("#exList").replaceChildren(...exerciseLib.map(e => Object.assign(document.createElement("option"), { value: e.name })));
 }
-$("#addExercise").onclick = () => addExerciseRow();
+function setsText(kind, sets) {
+  if (kind === "time") return sets.map(s => `${s.duration_s} s`).join(", ");
+  if (kind === "weight_reps") return sets.map(s => `${s.reps} × ${kgText(s.weight_kg || 0)}`).join(", ") + " kg";
+  const kgs = new Set(sets.map(s => s.weight_kg || 0));
+  if (kgs.size === 1) { const w = [...kgs][0]; return sets.map(s => s.reps).join(", ") + " Wdh." + (w ? ` mit ${w > 0 ? "+" : "−"}${kgText(Math.abs(w))} kg` : ""); }
+  return sets.map(s => `${s.reps}${s.weight_kg ? ` @ ${s.weight_kg > 0 ? "+" : "−"}${kgText(Math.abs(s.weight_kg))} kg` : ""}`).join(", ");
+}
+// A set is a record if it beats what the exercise history holds (nothing is flagged without history).
+function isPR(kind, rec, s) {
+  if (!rec) return false;
+  if (kind === "time") return rec.longest_s != null && s.duration_s > rec.longest_s;
+  if (!s.reps) return false;
+  if (kind === "weight_reps") {
+    const e = est1rm(s.reps, s.weight_kg);
+    return e != null && rec.est_1rm != null && (Math.round(e * 10) / 10 > rec.est_1rm || (s.reps <= 10 && s.weight_kg > (rec.rep_max[s.reps] ?? 0)));
+  }
+  if (!rec.reps_by_weight.length) return false;
+  const w = s.weight_kg || 0, same = rec.reps_by_weight.find(x => x.weight_kg === w);
+  return same ? s.reps > same.reps : w > Math.max(...rec.reps_by_weight.map(x => x.weight_kg));
+}
+function addExerciseBlock() {
+  const box = document.createElement("div"); box.className = "exbox";
+  box.innerHTML = `<div class="exhead"><input class="exname" list="exList" placeholder="Übung" autocomplete="off">
+      <span class="chip"></span>
+      <select class="kindsel" aria-label="Messart">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+      <button type="button" class="del" aria-label="Übung entfernen">${icon("x")}</button></div>
+    <div class="exlast" hidden><span></span><button type="button" class="takeover">Übernehmen</button></div>
+    <div class="sethead"></div><div class="exsets"></div>
+    <div class="exbtns"><button type="button" data-a="add">+ Satz</button><button type="button" data-a="copy">Wie letzter Satz</button><button type="button" data-a="less">− Satz</button></div>
+    <p class="muted exsum"></p>`;
+  const q = sel => box.querySelector(sel);
+  const st = { ex: null, kind: "weight_reps", prog: null };
+  const rows = () => [...box.querySelectorAll(".setrow")];
+  const read = r => ({ reps: num(r.querySelector('[data-k="reps"]')?.value), weight_kg: num(r.querySelector('[data-k="weight_kg"]')?.value),
+                       duration_s: num(r.querySelector('[data-k="duration_s"]')?.value) });
+  const filled = s => st.kind === "time" ? !!s.duration_s : !!s.reps;
+  function update() {
+    const done = [];
+    rows().forEach((r, i) => {
+      const s = read(r), ok = filled(s);
+      r.querySelector(".n").textContent = i + 1;
+      r.querySelector(".ok").hidden = !ok;
+      r.querySelector(".pr").hidden = !(ok && isPR(st.kind, st.prog?.records, s));
+      if (ok) done.push(s);
+    });
+    const sum = q(".exsum");
+    if (st.kind === "weight_reps") {
+      const best = Math.max(0, ...done.map(s => est1rm(s.reps, s.weight_kg) ?? 0)), t = done.reduce((a, s) => a + (s.weight_kg > 0 ? s.reps * s.weight_kg : 0), 0);
+      sum.textContent = best ? `Geschätztes 1RM bester Satz: ${fmt(best)} kg · Tonnage ${fmt(t)} kg` : "";
+    } else if (st.kind === "max_reps") sum.textContent = done.length ? `Wiederholungen gesamt: ${done.reduce((a, s) => a + s.reps, 0)}` : "";
+    else sum.textContent = done.length ? `Gesamtzeit: ${done.reduce((a, s) => a + s.duration_s, 0)} s` : "";
+  }
+  function addSet(v = {}, ph = {}) {
+    const r = document.createElement("div"); r.className = "setrow";
+    const inp = (k, ph_, extra) => `<input type="number" data-k="${k}" ${extra} placeholder="${ph_ ?? ""}" value="${v[k] ?? ""}">`;
+    r.innerHTML = `<span class="n"></span>` + (st.kind === "time" ? inp("duration_s", ph.duration_s, 'inputmode="numeric" min="0"')
+      : inp("reps", ph.reps, 'inputmode="numeric" min="0"') + inp("weight_kg", ph.weight_kg, 'inputmode="decimal" step="0.5"'))
+      + `<span class="pr" hidden>PR</span><span class="ok" hidden>${icon("check")}</span>`;
+    r.oninput = update;
+    q(".exsets").append(r); update();
+    return r;
+  }
+  // Grey hint values for a new set: the set before it, or the same set of the last session.
+  function hints() {
+    const all = rows().map(read), prev = all[all.length - 1] ?? st.prog?.last?.sets[all.length] ?? {};
+    return { reps: prev.reps ?? undefined, weight_kg: prev.weight_kg ?? undefined, duration_s: prev.duration_s ?? undefined };
+  }
+  function layout() {   // column headers and input kind follow the exercise's measure
+    q(".sethead").innerHTML = `<span>#</span>` + (st.kind === "time" ? "<span>Sekunden</span>" : `<span>Wdh.</span><span>${st.kind === "max_reps" ? "± kg" : "kg"}</span>`) + "<span></span><span></span>";
+    q(".sethead").className = "sethead" + (st.kind === "time" ? " time" : ""); q(".exsets").className = "exsets" + (st.kind === "time" ? " time" : "");
+    q(".exsets").replaceChildren(); addSet();
+  }
+  async function resolve() {
+    const name = q(".exname").value.trim(), key = exKey(name);
+    st.ex = key ? exerciseLib.find(e => exKey(e.name) === key) ?? null : null;
+    q(".chip").hidden = !st.ex; q(".kindsel").hidden = !!st.ex; q(".exlast").hidden = true; st.prog = null;
+    const kind = st.ex ? st.ex.kind : q(".kindsel").value;
+    if (st.ex) q(".chip").textContent = KIND[st.ex.kind];
+    if (kind !== st.kind || !rows().length) { st.kind = kind; layout(); }
+    if (!st.ex) return update();
+    try {
+      st.prog = progressCache.get(st.ex.id) ?? await api(`/exercises/${st.ex.id}/progress`);
+      progressCache.set(st.ex.id, st.prog);
+    } catch { return; }
+    const last = st.prog.last;
+    if (last) {
+      const d = new Date(last.day + "T00:00"), n = new Date();
+      q(".exlast span").textContent = `Letztes Mal, ${d.toLocaleDateString("de-DE", { day: "numeric", month: "short", ...(d.getFullYear() !== n.getFullYear() && { year: "numeric" }) })}: ${setsText(st.kind, last.sets)}`;
+      q(".exlast").hidden = false;
+    }
+    update();
+  }
+  q(".exname").onchange = resolve;
+  q(".kindsel").onchange = () => { st.kind = q(".kindsel").value; layout(); };
+  q(".takeover").onclick = () => {
+    q(".exsets").replaceChildren();
+    for (const s of st.prog.last.sets) addSet({ reps: s.reps, weight_kg: s.weight_kg, duration_s: s.duration_s });
+  };
+  box.onclick = e => {
+    const a = e.target.closest("[data-a]")?.dataset.a;
+    if (a === "add") addSet({}, hints());
+    else if (a === "copy") { const all = rows(); addSet(all.length ? read(all[all.length - 1]) : {}); }
+    else if (a === "less") { rows().at(-1)?.remove(); update(); }
+    else if (e.target.closest(".del")) box.remove();
+  };
+  box.getSets = () => rows().map(read).filter(filled)
+    .map(s => ({ reps: s.reps, weight_kg: s.weight_kg, duration_s: s.duration_s }));
+  box.getExercise = () => ({ exercise: st.ex?.name ?? q(".exname").value.trim(), kind: st.ex ? null : st.kind, sets: box.getSets() });
+  $("#exercises").append(box);
+  layout(); resolve();
+  q(".exname").focus();
+}
+$("#addExercise").onclick = addExerciseBlock;
 $("#workoutForm").onsubmit = async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  const exercises = [...document.querySelectorAll(".exrow")].map(r => {
-    const o = {}; r.querySelectorAll("input").forEach(i => { if (i.value !== "") o[i.dataset.k] = i.type === "number" ? +i.value : i.value; });
-    return o;
-  }).filter(o => o.exercise);
+  const exercises = [...document.querySelectorAll(".exbox")].map(b => b.getExercise()).filter(x => x.exercise);
+  const title = f.title || exercises.slice(0, 3).map(x => x.exercise).join(", ") || f.workout_type;
   try {
-    const w = await post("/workouts", { day, title: f.title || f.workout_type, workout_type: f.workout_type, intensity: f.intensity,
+    const w = await post("/workouts", { day, title, workout_type: f.workout_type, intensity: f.intensity,
       duration_min: +f.duration_min, kcal: f.kcal === "" ? null : +f.kcal, recorded_on_watch: !!f.recorded_on_watch, note: f.note || null, exercises });
     $("#workoutResult").textContent = `Gespeichert: ${w.kcal_is_manual ? "" : "ca. "}${fmt(w.kcal)} kcal${w.recorded_on_watch ? " (in Garmin enthalten, zählt nicht extra)" : ""}`;
-    e.target.reset(); $("#exercises").innerHTML = ""; refresh();
+    e.target.reset(); $("#exercises").innerHTML = ""; refresh(); loadExercises();
   } catch (err) { $("#workoutResult").textContent = "Fehler: " + err.message; }
 };
+loadExercises();
 
 // Age and weight from Garmin, shown under the form. The estimate uses the weight.
 async function loadProfile() {
