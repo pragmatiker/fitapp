@@ -9,7 +9,7 @@ FoodLog         What was eaten: from the catalog (barcode + grams), from an AI t
 MealTemplate    A named group of foods ("Standard-Frühstück") that is logged in one step.
 MealTemplateItem  The foods of a template, with amounts and macros copied from the log entries
                 it was made from. Logging a template creates ordinary FoodLog rows.
-Workout         A strength / calisthenics / CrossFit session, with estimated or manual kcal.
+Workout         A strength / calisthenics / CrossFit session (no kcal: only the watch counts as burned).
 WorkoutExercise The exercises of a workout, linked to an Exercise.
 WorkoutSet      One set of a WorkoutExercise: reps, added weight (negative = assisted) or hold time.
 Exercise        The exercise library: one row per exercise, with what counts as progress (kind).
@@ -342,10 +342,9 @@ class WorkoutBase(SQLModel):
     title: str
     workout_type: WorkoutType = WorkoutType.calisthenics
     intensity: Intensity = Intensity.moderate
-    duration_min: float = Field(gt=0)
+    # No longer asked for or shown; kept because the columns exist (NOT NULL) in databases created earlier.
+    duration_min: float = Field(default=0, ge=0)
     body_weight_kg: float | None = Field(default=None, gt=0)
-    # Also recorded as an activity on the watch: its kcal are already in the Garmin total,
-    # so the session is kept as a log entry but left out of the calorie balance.
     recorded_on_watch: bool = False
     note: str | None = None
 
@@ -353,7 +352,7 @@ class WorkoutBase(SQLModel):
 class Workout(WorkoutBase, table=True):
     __tablename__ = "workout"
     id: int | None = Field(default=None, primary_key=True)
-    kcal: float = Field(ge=0)
+    kcal: float = Field(default=0, ge=0)    # unused since workout kcal are not tracked; the column stays for old databases
     kcal_is_manual: bool = False
     created_at: datetime = Field(default_factory=utcnow)
     exercises: list["WorkoutExercise"] = Relationship(
@@ -363,14 +362,11 @@ class Workout(WorkoutBase, table=True):
 
 
 class WorkoutCreate(WorkoutBase):
-    kcal: float | None = Field(default=None, ge=0)  # leave empty to estimate from MET x body weight x time
     exercises: list[WorkoutExerciseBase] = []
 
 
 class WorkoutRead(WorkoutBase):
     id: int
-    kcal: float
-    kcal_is_manual: bool
     created_at: datetime
     exercises: list[WorkoutExerciseRead] = []
 
@@ -463,7 +459,6 @@ class DaySummary(SQLModel):
     carbs_g: float = 0
     fat_g: float = 0
     kcal_garmin: float | None = None
-    kcal_strength: float = 0   # logged sessions that are not already in the Garmin total
     steps: int | None = None
     weight_kg: float | None = None
-    balance: float | None = None   # kcal_in - kcal_garmin - kcal_strength; negative = deficit
+    balance: float | None = None   # kcal_in - kcal_garmin; negative = deficit

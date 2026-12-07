@@ -219,38 +219,10 @@ def log_meal_template(session: Session, template_id: int, data: MealTemplateLog)
 
 
 # --------------------------------------------------------------------------- workouts
-# MET values (Compendium of Physical Activities, 2024). Rough guides, not lab numbers.
-MET_VALUES: dict[WorkoutType, dict[Intensity, float]] = {
-    WorkoutType.calisthenics: {Intensity.light: 2.8, Intensity.moderate: 3.8, Intensity.vigorous: 8.0},
-    WorkoutType.crossfit: {Intensity.light: 5.0, Intensity.moderate: 6.0, Intensity.vigorous: 8.0},
-    WorkoutType.weights: {Intensity.light: 3.5, Intensity.moderate: 5.0, Intensity.vigorous: 6.0},
-    WorkoutType.mobility: {Intensity.light: 2.3, Intensity.moderate: 2.5, Intensity.vigorous: 3.0},
-}
-
-
-def estimate_workout_kcal(workout_type: WorkoutType, intensity: Intensity, duration_min: float,
-                          body_weight_kg: float) -> float:
-    """kcal ~ MET x body weight (kg) x hours."""
-    return round(MET_VALUES[WorkoutType(workout_type)][Intensity(intensity)] * body_weight_kg * duration_min / 60)
-
-
 def latest_weight(session: Session) -> float | None:
     return session.exec(
         select(GarminDaily.weight_kg).where(col(GarminDaily.weight_kg).is_not(None)).order_by(col(GarminDaily.day).desc())
     ).first()
-
-
-def _workout_values(session: Session, data: WorkoutCreate, fallback_weight: float | None = None) -> tuple[dict, float, bool]:
-    """Column values, kcal and whether kcal was typed in. Without kcal it is estimated from MET x body weight x time."""
-    values = data.model_dump(exclude={"exercises", "kcal"})
-    kcal, manual = data.kcal, data.kcal is not None
-    if kcal is None:
-        bw = data.body_weight_kg or fallback_weight or latest_weight(session)
-        if not bw:
-            raise ValueError("body_weight_kg is needed to estimate calories (no Garmin weight cached yet)")
-        values["body_weight_kg"] = bw
-        kcal = estimate_workout_kcal(data.workout_type, data.intensity, data.duration_min, bw)
-    return values, kcal, manual
 
 
 def _build_exercises(session: Session, data: WorkoutCreate) -> list[WorkoutExercise]:
@@ -264,9 +236,8 @@ def _build_exercises(session: Session, data: WorkoutCreate) -> list[WorkoutExerc
 
 
 def create_workout(session: Session, data: WorkoutCreate) -> Workout:
-    """Save a workout. Without kcal, estimates it from MET; body weight falls back to the last Garmin weight."""
-    values, kcal, manual = _workout_values(session, data)
-    workout = Workout(**values, kcal=kcal, kcal_is_manual=manual)
+    """Save a workout with its exercises and sets. No kcal is stored: only the watch counts as burned."""
+    workout = Workout(**data.model_dump(exclude={"exercises"}))
     workout.exercises = _build_exercises(session, data)
     session.add(workout)
     session.commit()
@@ -275,15 +246,12 @@ def create_workout(session: Session, data: WorkoutCreate) -> Workout:
 
 
 def update_workout(session: Session, workout_id: int, data: WorkoutCreate) -> Workout:
-    """Replace a workout with corrected values: same row and id, new fields, exercises and sets.
-    kcal is estimated again unless typed in; the body weight stored with the workout is kept for that."""
+    """Replace a workout with corrected values: same row and id, new fields, exercises and sets."""
     workout = session.get(Workout, workout_id)
     if workout is None:
         raise NotFound(f"workout {workout_id}")
-    values, kcal, manual = _workout_values(session, data, workout.body_weight_kg)
-    for key, value in values.items():
+    for key, value in data.model_dump(exclude={"exercises"}).items():
         setattr(workout, key, value)
-    workout.kcal, workout.kcal_is_manual = kcal, manual
     workout.exercises = _build_exercises(session, data)    # old rows go with delete-orphan
     session.commit()
     session.refresh(workout)
@@ -711,20 +679,15 @@ def delete_api_key(session: Session, name: str) -> ApiKeyStatus:
 
 # --------------------------------------------------------------------------- summaries
 def day_summaries(session: Session, start: date, end: date) -> list[DaySummary]:
-    """One row per day in [start, end] with intake, Garmin burn, logged strength kcal and balance.
+    """One row per day in [start, end] with intake, Garmin burn and balance.
 
-    Sessions marked recorded_on_watch are left out of kcal_strength: the watch already put their
-    calories into kcal_garmin. A session recorded on the watch but not marked is counted twice.
+    The burn is the Garmin total only: workouts logged by hand carry no kcal, and a session recorded on the
+    watch is already in the Garmin total.
     """
     intake = {r[0]: r[1:] for r in session.exec(
         select(FoodLog.day, func.sum(FoodLog.kcal), func.sum(FoodLog.protein_g),
                func.sum(FoodLog.carbs_g), func.sum(FoodLog.fat_g))
         .where(FoodLog.day >= start, FoodLog.day <= end).group_by(FoodLog.day))}
-    strength: dict[date, float] = defaultdict(float)
-    for d, kcal in session.exec(select(Workout.day, func.sum(Workout.kcal))
-                                .where(Workout.day >= start, Workout.day <= end,
-                                       col(Workout.recorded_on_watch).is_(False)).group_by(Workout.day)):
-        strength[d] = kcal
     garmin = {g.day: g for g in session.exec(
         select(GarminDaily).where(GarminDaily.day >= start, GarminDaily.day <= end))}
 
@@ -734,10 +697,10 @@ def day_summaries(session: Session, start: date, end: date) -> list[DaySummary]:
         kin, p, c, f = intake.get(d, (0, 0, 0, 0))
         g = garmin.get(d)
         s = DaySummary(day=d, kcal_in=kin or 0, protein_g=p or 0, carbs_g=c or 0, fat_g=f or 0,
-                       kcal_strength=strength[d], kcal_garmin=g.kcal_total if g else None,
+                       kcal_garmin=g.kcal_total if g else None,
                        steps=g.steps if g else None, weight_kg=g.weight_kg if g else None)
         if kin and s.kcal_garmin is not None:
-            s.balance = round(kin - s.kcal_garmin - s.kcal_strength)
+            s.balance = round(kin - s.kcal_garmin)
         out.append(s)
     return out
 

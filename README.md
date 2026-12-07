@@ -62,12 +62,12 @@ so the proxy sends you to the login page. HTTP basic auth at the proxy works too
 | Feature | How |
 |---|---|
 | Garmin steps, calories, weight, activities | Range endpoints, cached in SQLite: three Garmin requests at most every 15 minutes for today and yesterday, none for older days. "Aktualisieren" on the Heute tab asks Garmin right away |
-| Calorie balance | Eaten vs. Garmin total + logged strength workouts |
+| Calorie balance | Eaten vs. Garmin total |
 | Barcode scanning | Native BarcodeDetector (Android Chrome) or ZXing (iPhone) |
 | Barcode lookup | Your own DB first, then Open Food Facts (saved for next time) |
 | New products | Photo of the nutrition label, AI reads per-100 g values, you check them, saved with the barcode, so no photo needed next time |
 | Typed meals | AI estimate ("3 Rühreier mit Speck"), confirm to log |
-| Strength workouts | Type, intensity, duration, exercises (sets/reps/+kg); kcal estimated from MET × body weight × time; sessions also recorded on the watch are not counted twice |
+| Strength workouts | Type, intensity, exercises (sets/reps/+kg or time); progression, records and tonnage per exercise; no kcal estimate, only the watch counts as burned |
 | Trends | 30-day weight, eaten vs. burned, steps |
 
 ## Not verified yet

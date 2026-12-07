@@ -60,35 +60,21 @@ def test_search(session):
     assert len(crud.search_foods(session, "nope")) == 0
 
 
-def test_workout_estimate_and_cascade(session):
+def test_workout_sets_and_cascade(session):
     w = crud.create_workout(session, WorkoutCreate(
-        day=date(2026, 12, 6), title="Push/Pull", duration_min=60, body_weight_kg=80,
-        workout_type=WorkoutType.calisthenics, intensity=Intensity.vigorous,
+        day=date(2026, 12, 6), title="Push/Pull", workout_type=WorkoutType.calisthenics, intensity=Intensity.vigorous,
         exercises=[WorkoutExerciseBase(exercise="Pull-up", sets=5, reps=8),
                    WorkoutExerciseBase(exercise="Plank", duration_s=60)]))
-    assert w.kcal == 640 and not w.kcal_is_manual
     read = WorkoutRead.model_validate(w)
     assert [x.exercise for x in read.exercises] == ["Pull-up", "Plank"]
     assert [(st.reps, st.duration_s) for st in read.exercises[0].sets] == [(8, None)] * 5   # legacy shape expands to sets
     assert [st.duration_s for st in read.exercises[1].sets] == [60]
-
-    m = crud.create_workout(session, WorkoutCreate(day=date(2026, 12, 6), title="WOD", duration_min=20, kcal=300))
-    assert m.kcal == 300 and m.kcal_is_manual
+    assert not hasattr(read, "kcal")                                                         # workouts carry no kcal
 
     crud.delete_workout(session, w.id)
     from app.models import WorkoutExercise
     from sqlmodel import select
     assert session.exec(select(WorkoutExercise)).all() == []
-
-
-def test_workout_uses_garmin_weight(session):
-    with pytest.raises(ValueError):
-        crud.create_workout(session, WorkoutCreate(day=date.today(), title="x", duration_min=30))
-    session.add(GarminDaily(day=date.today(), weight_kg=75))
-    session.commit()
-    w = crud.create_workout(session, WorkoutCreate(day=date.today(), title="x", duration_min=60,
-                                                   workout_type=WorkoutType.crossfit))
-    assert w.body_weight_kg == 75 and w.kcal == 450
 
 
 def _fetcher(calls, values=None):
@@ -208,23 +194,21 @@ def test_day_summary(session):
     session.add(GarminDaily(day=d, kcal_total=2600, steps=9000, weight_kg=80))
     session.commit()
     crud.log_food(session, FoodLogCreate(day=d, name="Lunch", kcal=2000, protein_g=150))
-    crud.create_workout(session, WorkoutCreate(day=d, title="WOD", duration_min=30, kcal=200))
+    crud.create_workout(session, WorkoutCreate(day=d, title="WOD"))
     s = crud.day_summaries(session, d - timedelta(days=1), d)
-    assert s[0].balance is None and s[1].balance == -800 and s[1].protein_g == 150
+    assert s[0].balance is None and s[1].balance == -600 and s[1].protein_g == 150
 
 
-def test_watch_recorded_workout_not_counted_twice(session):
+def test_logged_workouts_do_not_change_the_balance(session):
     d = date(2026, 12, 6)
     session.add(GarminDaily(day=d, kcal_total=2600))
     session.commit()
     crud.log_food(session, FoodLogCreate(day=d, name="Lunch", kcal=2000))
-    w = crud.create_workout(session, WorkoutCreate(day=d, title="WOD", duration_min=30, kcal=200,
-                                                   recorded_on_watch=True))
-    assert w.kcal == 200 and WorkoutRead.model_validate(w).recorded_on_watch
-    s = crud.day_summaries(session, d, d)[0]
-    assert s.kcal_strength == 0 and s.balance == -600
-    crud.create_workout(session, WorkoutCreate(day=d, title="Skills", duration_min=20, kcal=100))
-    assert crud.day_summaries(session, d, d)[0].balance == -700
+    assert crud.day_summaries(session, d, d)[0].balance == -600
+    w = crud.create_workout(session, WorkoutCreate(day=d, title="WOD", recorded_on_watch=True))
+    assert WorkoutRead.model_validate(w).recorded_on_watch
+    crud.create_workout(session, WorkoutCreate(day=d, title="Skills"))
+    assert crud.day_summaries(session, d, d)[0].balance == -600   # only the Garmin total counts as burned
 
 
 def test_old_db_gets_new_workout_column(tmp_path):
