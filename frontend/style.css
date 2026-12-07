@@ -103,3 +103,6 @@ label.check input { width:auto; margin:0; }
 #tplMore { margin-top:10px; } #tplMore summary { color:var(--muted); font-size:.85rem; padding:6px 2px; cursor:pointer; } #tplMore ul { margin-top:6px; }
 .daynote { margin:0 4px 10px; } .daynote b { color:var(--fg); }
 .daynote .link { display:inline; width:auto; padding:0; color:var(--acc); font-size:inherit; }
+
+/* range picker on the Verlauf tab */
+.seg.range { margin-bottom:12px; } .seg.range button { font-size:.9rem; }

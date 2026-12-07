@@ -43,6 +43,8 @@ $("#nextDay").onclick = () => { if (day < iso(new Date())) shiftDay(1); };
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
+  // The day arrows only mean something where a day is logged or shown; Verlauf has its own range, Settings has no day.
+  $("header").hidden = b.dataset.tab === "trends" || b.dataset.tab === "goals";
   if (b.dataset.tab === "trends") loadTrends();
   if (b.dataset.tab === "goals") { loadGoals(); loadKeys(); }
   if (b.dataset.tab !== "food") stopScan(); else { drawMealPick(); loadTemplates(); }
@@ -616,18 +618,31 @@ function drawOutlook(o) {
 }
 $("#olSetTarget").onclick = () => openTab("goals");
 const charts = {};
+// Verlauf range: days shown in the charts. 4W = 28 days, 1J = 365 days. The choice is kept on the device.
+const RANGES = [1, 7, 28, 365];
+let range = RANGES.includes(+localStorage.getItem("trendRange")) ? +localStorage.getItem("trendRange") : 28;
+function drawRangePick() {
+  document.querySelectorAll("#rangePick button").forEach(b => b.classList.toggle("active", +b.dataset.days === range));
+}
+document.querySelectorAll("#rangePick button").forEach(b => b.onclick = () => {
+  range = +b.dataset.days; localStorage.setItem("trendRange", range); drawRangePick(); loadTrends();
+});
+drawRangePick();
 async function loadTrends() {
   if (!window.Chart) return setTimeout(loadTrends, 300);
-  const t = await api("/trends?days=30");
-  const labels = t.map(d => d.date.slice(5));
+  const asked = range;
+  // The outlook needs enough days to say anything, so it looks back at least two weeks even for 1T and 7T.
+  const [t, o] = await Promise.all([api(`/trends?days=${asked}`), api(`/outlook?days=${Math.max(asked, 14)}`).catch(() => null)]);
+  if (asked !== range) return;  // another range was picked while this one loaded
+  const labels = t.map(d => asked > 31 ? new Date(d.date + "T12:00").toLocaleDateString("de-DE", { day: "numeric", month: "short" }) : d.date.slice(5));
+  const dots = t.length > 60 ? 0 : 3;
   const draw = (id, datasets, type = "line") => {
     charts[id]?.destroy();
     charts[id] = new Chart($(id), { type, data: { labels, datasets },
-      options: { plugins: { legend: { labels: { color: "#e5e7eb" } } }, scales: { x: { ticks: { color: "#9ca3af" } }, y: { ticks: { color: "#9ca3af" } } } } });
+      options: { plugins: { legend: { labels: { color: "#e5e7eb" } } }, scales: { x: { ticks: { color: "#9ca3af", maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }, y: { ticks: { color: "#9ca3af" } } } } });
   };
-  const o = await api("/outlook").catch(() => null);
   drawOutlook(o);
-  const weight = [{ label: "kg", data: t.map(d => d.weight_kg), borderColor: "#22c55e", spanGaps: true }];
+  const weight = [{ label: "kg", data: t.map(d => d.weight_kg), borderColor: "#22c55e", spanGaps: true, pointRadius: dots }];
   if (o?.target_weight_kg) weight.push({ label: "Ziel", data: t.map(() => o.target_weight_kg), borderColor: "#9ca3af",
     borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 });
   draw("#chartWeight", weight);
