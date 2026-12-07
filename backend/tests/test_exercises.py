@@ -21,7 +21,7 @@ def client():
 
 
 def log(client, day, exercises, title="Training"):
-    r = client.post("/api/workouts", json={"day": day, "title": title, "duration_min": 45, "kcal": 100, "exercises": exercises})
+    r = client.post("/api/workouts", json={"day": day, "title": title, "exercises": exercises})
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -176,21 +176,21 @@ def test_workout_detail_flags_records_at_the_time(client):
 
 
 def test_update_workout_replaces_everything(client):
-    w = client.post("/api/workouts", json={"day": "2026-12-01", "title": "Alt", "duration_min": 60, "body_weight_kg": 80,
+    w = client.post("/api/workouts", json={"day": "2026-12-01", "title": "Alt",
                                            "workout_type": "calisthenics", "intensity": "moderate",
                                            "exercises": [{"exercise": "Dips", "sets": [{"reps": 10}] * 3}]}).json()
-    assert w["kcal"] == 304 and not w["kcal_is_manual"]               # 3.8 x 80 kg x 1 h
-    r = client.put(f"/api/workouts/{w['id']}", json={"day": "2026-12-02", "title": "Neu", "duration_min": 30, "workout_type": "calisthenics",
+    assert "kcal" not in w                                            # workouts carry no kcal
+    r = client.put(f"/api/workouts/{w['id']}", json={"day": "2026-12-02", "title": "Neu", "workout_type": "calisthenics",
                                                      "intensity": "vigorous", "exercises": [{"exercise": "dips", "sets": [{"reps": 12}]},
                                                                                            {"exercise": "Plank", "sets": [{"duration_s": 60}]}]})
     assert r.status_code == 200, r.text
     new = r.json()
-    assert new["id"] == w["id"] and new["day"] == "2026-12-02" and new["title"] == "Neu" and new["kcal"] == 320   # 8 x 80 kg x 0.5 h, weight kept
+    assert new["id"] == w["id"] and new["day"] == "2026-12-02" and new["title"] == "Neu"
     assert [e["exercise"] for e in new["exercises"]] == ["Dips", "Plank"] and [len(e["sets"]) for e in new["exercises"]] == [1, 1]
     assert len(client.get("/api/workouts", params={"start": "2026-12-01", "end": "2026-12-02"}).json()) == 1
-    typed = client.put(f"/api/workouts/{w['id']}", json={"day": "2026-12-02", "title": "Neu", "duration_min": 30, "kcal": 111}).json()
-    assert typed["kcal"] == 111 and typed["kcal_is_manual"] and typed["exercises"] == []
-    assert client.put("/api/workouts/999", json={"day": "2026-12-02", "title": "x", "duration_min": 30, "kcal": 1}).status_code == 404
+    typed = client.put(f"/api/workouts/{w['id']}", json={"day": "2026-12-02", "title": "Neu"}).json()
+    assert typed["exercises"] == []
+    assert client.put("/api/workouts/999", json={"day": "2026-12-02", "title": "x"}).status_code == 404
     from sqlmodel import select
     from app.models import WorkoutSet
     with Session(engine) as s:

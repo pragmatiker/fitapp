@@ -185,15 +185,12 @@
               <option value="vigorous">hart</option>
             </select>
           </label>
-          <label>Dauer (min) <input name="duration_min" type="number" inputmode="numeric" value="45" min="1" required></label>
-          <label>kcal (leer = schätzen) <input name="kcal" type="number" inputmode="numeric" min="0"></label>
         </div>
         <h3>Übungen</h3>
         <div id="exercises"></div>
         <datalist id="exList"></datalist>
         <button type="button" id="addExercise">+ Übung</button>
-        <label class="check"><input type="checkbox" name="recorded_on_watch"> Auch mit der Uhr aufgezeichnet</label>
-        <p class="muted">Dann stecken die kcal schon im Garmin-Verbrauch und werden in der Bilanz nicht noch einmal gezählt.</p>
+        <p class="muted">Die kcal sind nur eine grobe Schätzung und zählen nicht in den Verbrauch. Dort zählt allein die Uhr.</p>
         <label>Notizen <textarea name="note" rows="2"></textarea></label>
         <div class="row"><button class="primary">Speichern</button><button type="button" id="cancelEdit" hidden>Abbrechen</button></div>
         <p class="muted" id="workoutResult"></p>

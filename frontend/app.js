@@ -361,7 +361,7 @@ async function refresh(askGarmin = false) {
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
   drawFood(s.food);
   fillList("#workoutList", s.workouts, w => {
-    const el = li(`<span>${esc(w.title)}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}${w.recorded_on_watch ? " · in Garmin enthalten" : ""}</small></span><b${w.recorded_on_watch ? ' class="muted"' : ""}>${fmt(w.kcal)} kcal</b><span class="chev">${icon("next")}</span>`,
+    const el = li(`<span>${esc(w.title)}<small>${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}</small></span><span class="chev">${icon("next")}</span>`,
       async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); });
     el.classList.add("tap");
     el.onclick = e => { if (!e.target.closest(".del")) openWorkout(w.id, { to: "heute" }); };   // the X stays a plain delete
@@ -688,9 +688,8 @@ function resetForm() {
 async function fillForm(w, mode) {
   resetForm();
   const f = $("#workoutForm").elements;
-  f.title.value = w.title; f.workout_type.value = w.workout_type; f.intensity.value = w.intensity; f.duration_min.value = w.duration_min;
-  f.kcal.value = w.kcal_is_manual ? w.kcal : "";   // an estimate is made again; only a typed-in value is kept
-  f.recorded_on_watch.checked = w.recorded_on_watch; f.note.value = w.note ?? "";
+  f.title.value = w.title; f.workout_type.value = w.workout_type; f.intensity.value = w.intensity;
+  f.note.value = w.note ?? "";
   if (mode === "edit") { editing = { id: w.id }; f.day.value = w.day; }
   $("#formTitle").textContent = editing ? "Training bearbeiten" : "Training eintragen";
   $("#dayField").hidden = !editing; $("#cancelEdit").hidden = !editing; $("#workoutResult").textContent = "";
@@ -704,12 +703,12 @@ $("#workoutForm").onsubmit = async e => {
   const exercises = [...document.querySelectorAll("#exercises .exbox")].map(b => b.getExercise()).filter(x => x.exercise);
   const title = f.title || exercises.slice(0, 3).map(x => x.exercise).join(", ") || f.workout_type;
   const body = { day: editing ? f.day : day, title, workout_type: f.workout_type, intensity: f.intensity,
-    duration_min: +f.duration_min, kcal: f.kcal === "" ? null : +f.kcal, recorded_on_watch: !!f.recorded_on_watch, note: f.note || null, exercises };
+    note: f.note || null, exercises };
   try {
     const was = editing;
     const w = was ? await api(`/workouts/${was.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
                   : await post("/workouts", body);
-    $("#workoutResult").textContent = `Gespeichert: ${w.kcal_is_manual ? "" : "ca. "}${fmt(w.kcal)} kcal${w.recorded_on_watch ? " (in Garmin enthalten, zählt nicht extra)" : ""}`;
+    $("#workoutResult").textContent = "Gespeichert";
     resetForm(); refresh(); loadExercises();
     if (was) openWorkout(w.id);
   } catch (err) { $("#workoutResult").textContent = "Fehler: " + err.message; }
@@ -950,8 +949,7 @@ async function openWorkout(id, back) {
   box.innerHTML = `<div class="exdhead"><button type="button" id="wBack" aria-label="Zurück">${icon("prev")}</button><h2>${esc(w.title)}</h2>
       <button type="button" id="wEdit" aria-label="Training bearbeiten">${icon("edit")}</button><button type="button" id="wDel" class="danger" aria-label="Training löschen">${icon("trash")}</button></div>
     <div class="card"><div class="wmeta"><div><b>${d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</b>
-        <small>${WTYPE[w.workout_type]} · ${INTENSITY[w.intensity]} · ${w.duration_min} min</small></div>
-        <div style="text-align:right"><b>${fmt(w.kcal)} kcal</b><small>${w.recorded_on_watch ? "in Garmin enthalten" : w.kcal_is_manual ? "eingetragen" : "geschätzt"}</small></div></div>
+        <small>${WTYPE[w.workout_type]} · ${INTENSITY[w.intensity]}</small></div></div>
       ${w.note ? `<p class="muted">Notiz: ${esc(w.note)}</p>` : ""}
       <div class="row" style="margin-top:12px"><button type="button" id="wAgain">Noch einmal eintragen</button></div></div>
     ${w.exercises.map(ex => {

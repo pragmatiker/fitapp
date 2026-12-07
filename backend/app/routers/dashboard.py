@@ -28,10 +28,9 @@ def summary(day: date = Query(default_factory=date.today, alias="date"), refresh
         "date": day,
         "intake": {"kcal": s.kcal_in, "protein_g": s.protein_g, "carbs_g": s.carbs_g, "fat_g": s.fat_g},
         "burned": {
-            "total": None if s.kcal_garmin is None else s.kcal_garmin + s.kcal_strength,
+            "total": s.kcal_garmin,
             "garmin_total": s.kcal_garmin,
             "garmin_active": garmin_row.kcal_active if garmin_row else None,
-            "strength": s.kcal_strength,
         },
         "balance": s.balance,
         "goals": crud.get_goals(session),
@@ -52,7 +51,7 @@ def trends(days: int = Query(30, ge=1, le=365), session: Session = Depends(get_s
     return [{
         "date": r.day,
         "intake_kcal": r.kcal_in or None,
-        "burned_kcal": None if r.kcal_garmin is None else r.kcal_garmin + r.kcal_strength,
+        "burned_kcal": r.kcal_garmin,
         "steps": r.steps,
         "weight_kg": r.weight_kg,
         "balance": r.balance,

@@ -14,7 +14,7 @@ router = APIRouter(prefix="/workouts", tags=["workouts"])
 
 @router.post("", response_model=WorkoutRead)
 def create(data: WorkoutCreate, session: Session = Depends(get_session)):
-    """kcal is estimated from MET x body weight x time unless given."""
+    """Save a workout with exercises and sets (no kcal)."""
     with http_errors():
         return crud.create_workout(session, data)
 
@@ -34,7 +34,7 @@ def get(workout_id: int, session: Session = Depends(get_session)):
 
 @router.put("/{workout_id}", response_model=WorkoutRead)
 def update(workout_id: int, data: WorkoutCreate, session: Session = Depends(get_session)):
-    """Correct a workout: replaces all fields, exercises and sets. kcal is estimated again unless given."""
+    """Correct a workout: replaces all fields, exercises and sets."""
     with http_errors():
         return crud.update_workout(session, workout_id, data)
 
