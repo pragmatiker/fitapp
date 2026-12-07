@@ -360,8 +360,13 @@ async function refresh(askGarmin = false) {
   currentWeight = s.weight_kg || null;
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
   drawFood(s.food);
-  fillList("#workoutList", s.workouts, w => li(`<span>${esc(w.title)}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}${w.recorded_on_watch ? " · in Garmin enthalten" : ""}</small></span><b${w.recorded_on_watch ? ' class="muted"' : ""}>${fmt(w.kcal)} kcal</b>`,
-    async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); }), "Kein Training");
+  fillList("#workoutList", s.workouts, w => {
+    const el = li(`<span>${esc(w.title)}<small>${w.duration_min} min · ${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}${w.recorded_on_watch ? " · in Garmin enthalten" : ""}</small></span><b${w.recorded_on_watch ? ' class="muted"' : ""}>${fmt(w.kcal)} kcal</b><span class="chev">${icon("next")}</span>`,
+      async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); });
+    el.classList.add("tap");
+    el.onclick = e => { if (!e.target.closest(".del")) openWorkout(w.id, { to: "heute" }); };   // the X stays a plain delete
+    return el;
+  }, "Kein Training");
   fillList("#activityList", s.activities || [], a => li(`<span>${esc(a.name || a.type)}<small>${a.duration_min} min${a.distance_km ? " · " + a.distance_km + " km" : ""}</small></span><b>${fmt(a.kcal)} kcal</b>`), "Keine (oder Garmin nicht verbunden)");
 }
 
@@ -575,7 +580,7 @@ function isPR(kind, rec, s) {
   const w = s.weight_kg || 0, same = rec.reps_by_weight.find(x => x.weight_kg === w);
   return same ? s.reps > same.reps : w > Math.max(...rec.reps_by_weight.map(x => x.weight_kg));
 }
-function addExerciseBlock() {
+async function addExerciseBlock(preset) {   // preset = { exercise, sets } fills the frame from a saved workout
   const box = document.createElement("div"); box.className = "exbox";
   box.innerHTML = `<div class="exhead"><input class="exname" list="exList" placeholder="Übung" autocomplete="off">
       <span class="chip"></span>
@@ -667,20 +672,46 @@ function addExerciseBlock() {
     .map(s => ({ reps: s.reps, weight_kg: s.weight_kg, duration_s: s.duration_s }));
   box.getExercise = () => ({ exercise: st.ex?.name ?? q(".exname").value.trim(), kind: st.ex || st.kind === "auto" ? null : st.kind, sets: box.getSets() });
   $("#exercises").append(box);
-  layout(); resolve();
-  q(".exname").focus();
+  layout();
+  if (preset) {
+    q(".exname").value = preset.exercise; await resolve();
+    q(".exsets").replaceChildren(); preset.sets.forEach(x => addSet({ reps: x.reps, weight_kg: x.weight_kg, duration_s: x.duration_s })); if (!preset.sets.length) addSet();
+  } else { resolve(); q(".exname").focus(); }
 }
-$("#addExercise").onclick = addExerciseBlock;
+$("#addExercise").onclick = () => addExerciseBlock();
+let editing = null;   // { id } while a saved workout is being corrected in the form
+function resetForm() {
+  $("#workoutForm").reset(); $("#exercises").innerHTML = ""; editing = null;
+  $("#formTitle").textContent = "Training eintragen"; $("#dayField").hidden = true; $("#cancelEdit").hidden = true;
+}
+// Fill the form from a saved workout: mode "edit" saves over it (PUT), "copy" logs it again as a new one.
+async function fillForm(w, mode) {
+  resetForm();
+  const f = $("#workoutForm").elements;
+  f.title.value = w.title; f.workout_type.value = w.workout_type; f.intensity.value = w.intensity; f.duration_min.value = w.duration_min;
+  f.kcal.value = w.kcal_is_manual ? w.kcal : "";   // an estimate is made again; only a typed-in value is kept
+  f.recorded_on_watch.checked = w.recorded_on_watch; f.note.value = w.note ?? "";
+  if (mode === "edit") { editing = { id: w.id }; f.day.value = w.day; }
+  $("#formTitle").textContent = editing ? "Training bearbeiten" : "Training eintragen";
+  $("#dayField").hidden = !editing; $("#cancelEdit").hidden = !editing; $("#workoutResult").textContent = "";
+  showTrainView("log");
+  for (const ex of w.exercises) await addExerciseBlock({ exercise: ex.exercise, sets: ex.sets });
+}
+$("#cancelEdit").onclick = () => { const id = editing?.id; resetForm(); id ? openWorkout(id) : showTrainView("ex"); };
 $("#workoutForm").onsubmit = async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  const exercises = [...document.querySelectorAll(".exbox")].map(b => b.getExercise()).filter(x => x.exercise);
+  const exercises = [...document.querySelectorAll("#exercises .exbox")].map(b => b.getExercise()).filter(x => x.exercise);
   const title = f.title || exercises.slice(0, 3).map(x => x.exercise).join(", ") || f.workout_type;
+  const body = { day: editing ? f.day : day, title, workout_type: f.workout_type, intensity: f.intensity,
+    duration_min: +f.duration_min, kcal: f.kcal === "" ? null : +f.kcal, recorded_on_watch: !!f.recorded_on_watch, note: f.note || null, exercises };
   try {
-    const w = await post("/workouts", { day, title, workout_type: f.workout_type, intensity: f.intensity,
-      duration_min: +f.duration_min, kcal: f.kcal === "" ? null : +f.kcal, recorded_on_watch: !!f.recorded_on_watch, note: f.note || null, exercises });
+    const was = editing;
+    const w = was ? await api(`/workouts/${was.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+                  : await post("/workouts", body);
     $("#workoutResult").textContent = `Gespeichert: ${w.kcal_is_manual ? "" : "ca. "}${fmt(w.kcal)} kcal${w.recorded_on_watch ? " (in Garmin enthalten, zählt nicht extra)" : ""}`;
-    e.target.reset(); $("#exercises").innerHTML = ""; refresh(); loadExercises();
+    resetForm(); refresh(); loadExercises();
+    if (was) openWorkout(w.id);
   } catch (err) { $("#workoutResult").textContent = "Fehler: " + err.message; }
 };
 loadExercises();
@@ -703,7 +734,7 @@ let overview = [], exRange = ["90", "180", "365", "all"].includes(localStorage.g
 
 function showTrainView(v) {
   document.querySelectorAll("#trainSeg button").forEach(b => b.classList.toggle("active", b.dataset.v === v));
-  $("#workoutForm").hidden = v !== "log"; $("#exView").hidden = v !== "ex";
+  $("#workoutForm").hidden = v !== "log"; $("#exView").hidden = v !== "ex"; $("#wView").hidden = v !== "view";
   if (v === "ex") { $("#exDetail").hidden = true; $("#exListView").hidden = false; loadOverview(); }
 }
 document.querySelectorAll("#trainSeg button").forEach(b => b.onclick = () => showTrainView(b.dataset.v));
@@ -793,7 +824,8 @@ async function openExercise(id) {
       `<div><i style="height:${Math.max(3, metric(m) / mx * 70)}px"></i><small>${new Date(m.month + "-01T00:00").toLocaleDateString("de-DE", { month: "short" })}</small></div>`).join("")}</div>
       <small>${kind === "weight_reps" ? "Summe aus Wiederholungen × kg" : "Summe aller Sätze"}</small></div>` : ""}
     <div class="card"><h2>Letzte Einträge</h2><ul class="exhist">${[...ss].reverse().slice(0, 10).map(s =>
-      `<li><span>${esc(setsText(kind, s.sets))}</span><small>${dayText(s.day)}${s.title ? " · " + esc(s.title) : ""}</small></li>`).join("") || '<li class="muted">Keine Einträge.</li>'}</ul></div>`;
+      `<li data-w="${s.workout_id}"><span>${esc(setsText(kind, s.sets))}</span><small>${dayText(s.day)}${s.title ? " · " + esc(s.title) : ""}</small></li>`).join("") || '<li class="muted">Keine Einträge.</li>'}</ul></div>`;
+  box.querySelectorAll(".exhist li[data-w]").forEach(el => el.onclick = () => openWorkout(+el.dataset.w, { to: "ex", id }));
   $("#exBack").onclick = () => { $("#exDetail").hidden = true; $("#exListView").hidden = false; loadOverview(); };
   $("#exEditBtn").onclick = () => { $("#exEdit").hidden = !$("#exEdit").hidden; };
   $("#exRangeSeg").onclick = e => { const r = e.target.closest("button")?.dataset.r; if (r) { exRange = r; localStorage.setItem("exRange", r); openExercise(id); } };
@@ -898,3 +930,45 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 drawMealPick();
 refresh();
 loadProfile();
+
+// ---------- single workout viewer ----------
+const WTYPE = { calisthenics: "Calisthenics", crossfit: "CrossFit / WOD", weights: "Gewichte", mobility: "Mobility / Yoga" };
+let wBack = { to: "heute" };
+function wsetRows(kind, sets) {
+  const prBadge = s => s.pr ? '<span class="pr">PR</span>' : "<span></span>";
+  if (kind === "weight_reps") return `<div class="wset head"><span>#</span><span>Wdh. × kg</span><span></span><span class="r">1RM</span></div>` + sets.map((s, i) =>
+    `<div class="wset"><span class="n">${i + 1}</span><span>${s.reps ?? "–"} × ${kgText(s.weight_kg || 0)} kg</span>${prBadge(s)}<span class="r">${s.est_1rm == null ? "" : fmt(s.est_1rm)}</span></div>`).join("");
+  return sets.map((s, i) => `<div class="wset"><span class="n">${i + 1}</span><span>${kind === "time" ? s.duration_s + " s" : s.reps + " Wdh."}</span>${prBadge(s)}<span class="r">${kind !== "time" && s.weight_kg ? signed(s.weight_kg) + " kg" : ""}</span></div>`).join("");
+}
+async function openWorkout(id, back) {
+  if (back) wBack = back;
+  openTab("workout"); showTrainView("view");
+  const box = $("#wView"); box.textContent = "…";
+  let w;
+  try { w = await api(`/workouts/${id}`); } catch (e) { box.textContent = "Fehler: " + e.message; return; }
+  const d = new Date(w.day + "T00:00");
+  box.innerHTML = `<div class="exdhead"><button type="button" id="wBack" aria-label="Zurück">${icon("prev")}</button><h2>${esc(w.title)}</h2>
+      <button type="button" id="wEdit" aria-label="Training bearbeiten">${icon("edit")}</button><button type="button" id="wDel" class="danger" aria-label="Training löschen">${icon("trash")}</button></div>
+    <div class="card"><div class="wmeta"><div><b>${d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</b>
+        <small>${WTYPE[w.workout_type]} · ${INTENSITY[w.intensity]} · ${w.duration_min} min</small></div>
+        <div style="text-align:right"><b>${fmt(w.kcal)} kcal</b><small>${w.recorded_on_watch ? "in Garmin enthalten" : w.kcal_is_manual ? "eingetragen" : "geschätzt"}</small></div></div>
+      ${w.note ? `<p class="muted">Notiz: ${esc(w.note)}</p>` : ""}
+      <div class="row" style="margin-top:12px"><button type="button" id="wAgain">Noch einmal eintragen</button></div></div>
+    ${w.exercises.map(ex => {
+      const kind = ex.kind ?? (ex.sets.some(s => s.duration_s && !s.reps) ? "time" : "max_reps");
+      const sum = kind === "weight_reps" ? `Tonnage ${fmt(ex.sets.reduce((a, s) => a + (s.weight_kg > 0 ? s.reps * s.weight_kg : 0), 0))} kg`
+        : kind === "time" ? `Gesamtzeit ${ex.sets.reduce((a, s) => a + (s.duration_s || 0), 0)} s` : `${ex.sets.reduce((a, s) => a + (s.reps || 0), 0)} Wdh. gesamt`;
+      return `<div class="exbox"><div class="exhead"><b style="flex:1">${esc(ex.exercise)}</b><span class="chip">${KIND[kind]}</span></div>
+        ${ex.sets.length ? wsetRows(kind, ex.sets) : '<p class="muted">Keine Sätze eingetragen.</p>'}
+        ${ex.note ? `<p class="muted">${esc(ex.note)}</p>` : ""}
+        <div class="wfoot"><small>${ex.sets.length ? sum : ""}</small>${ex.exercise_id ? `<button type="button" class="link" data-ex="${ex.exercise_id}">Verlauf ansehen ›</button>` : ""}</div></div>`; }).join("")}`;
+  const goBack = () => wBack.to === "ex" ? (showTrainView("ex"), openExercise(wBack.id)) : openTab("heute");
+  $("#wBack").onclick = goBack;
+  $("#wEdit").onclick = () => fillForm(w, "edit");
+  $("#wAgain").onclick = () => fillForm(w, "copy");
+  $("#wDel").onclick = async () => {
+    if (!confirm(`„${w.title}“ löschen? Das lässt sich nicht rückgängig machen.`)) return;
+    try { await api(`/workouts/${id}`, { method: "DELETE" }); toast("Training gelöscht"); refresh(); goBack(); } catch (e) { toast("Fehler: " + e.message); }
+  };
+  box.querySelectorAll("[data-ex]").forEach(b => b.onclick = () => { showTrainView("ex"); openExercise(+b.dataset.ex); });
+}

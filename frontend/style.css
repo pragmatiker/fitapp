@@ -138,3 +138,13 @@ label.check input { width:auto; margin:0; }
 .exhist { list-style:none; margin:0; padding:0; } .exhist li { display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-top:1px solid var(--line); font-size:.88rem; }
 .exhist li small { text-align:right; flex:none; }
 .exedit label { color:var(--fg); } .exedit .row { margin-top:4px; }
+
+/* single workout viewer */
+.tap, .exhist li[data-w] { cursor:pointer; } .chev { color:var(--muted); flex:none; } .chev .icon { width:20px; height:20px; }
+.wmeta { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; } .wmeta b { font-size:1rem; }
+.wset { display:grid; grid-template-columns:22px 1fr auto auto; white-space:nowrap; gap:6px; align-items:center; padding:7px 0; border-top:1px solid var(--line); font-size:.92rem; }
+.wset.head { border:0; color:var(--muted); font-size:.72rem; padding:0 0 2px; } .wset .n { color:var(--muted); text-align:center; } .wset .r { text-align:right; color:var(--muted); }
+.wfoot { display:flex; justify-content:space-between; align-items:center; margin-top:8px; } .wfoot .link { width:auto; padding:0; margin:0; color:var(--acc); text-decoration:none; font-size:.8rem; }
+.exdhead .danger { color:var(--red); }
+.wset .pr { background:var(--acc); color:#04140a; font-size:.68rem; font-weight:700; border-radius:6px; padding:2px 5px; }
+#wView .exhead { margin-bottom:6px; }

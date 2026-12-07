@@ -164,8 +164,10 @@
         </div>
         <div id="exDetail" hidden></div>
       </div>
+      <div id="wView" hidden></div>
       <form id="workoutForm" class="card">
-        <h2>Training eintragen</h2>
+        <h2 id="formTitle">Training eintragen</h2>
+        <label id="dayField" hidden>Datum <input name="day" type="date"></label>
         <label>Titel <input name="title" placeholder="z. B. Pull Day, Murph, Skills"></label>
         <div class="grid4">
           <label>Art
@@ -193,7 +195,7 @@
         <label class="check"><input type="checkbox" name="recorded_on_watch"> Auch mit der Uhr aufgezeichnet</label>
         <p class="muted">Dann stecken die kcal schon im Garmin-Verbrauch und werden in der Bilanz nicht noch einmal gezählt.</p>
         <label>Notizen <textarea name="note" rows="2"></textarea></label>
-        <button class="primary">Speichern</button>
+        <div class="row"><button class="primary">Speichern</button><button type="button" id="cancelEdit" hidden>Abbrechen</button></div>
         <p class="muted" id="workoutResult"></p>
         <p class="muted" id="profileLine"></p>
       </form>
