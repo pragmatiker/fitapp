@@ -544,13 +544,6 @@ $("#mealLog").onclick = async () => {
 // ---------- workouts ----------
 const INTENSITY = { light: "locker", moderate: "mittel", vigorous: "hart" };
 const KIND = { weight_reps: "Gewicht × Wdh.", max_reps: "Max. Wdh.", time: "Zeit" };
-// Same spelling folding as crud.exercise_key: "Back Squats" and "back squat" are one exercise.
-const exKey = name => {
-  const w = name.toLowerCase().split(/\s+/).filter(Boolean);
-  const last = w[w.length - 1];
-  if (last && last.length > 3 && last.endsWith("s") && !last.endsWith("ss")) w[w.length - 1] = last.slice(0, -1);
-  return w.join(" ");
-};
 const est1rm = (reps, kg) => !reps || !kg || kg <= 0 ? null : reps === 1 ? kg : kg * (1 + reps / 30);
 const num = v => v === "" || v == null ? null : +v;
 const kgText = n => n.toLocaleString("de-DE");
@@ -559,7 +552,8 @@ const progressCache = new Map();      // exercise id -> /api/exercises/{id}/prog
 async function loadExercises() {
   try { exerciseLib = await api("/exercises"); } catch { return; }
   progressCache.clear();
-  $("#exList").replaceChildren(...exerciseLib.map(e => Object.assign(document.createElement("option"), { value: e.name })));
+  $("#exList").replaceChildren(...exerciseLib.flatMap(e => [e.name, ...e.aliases.map(a => a.name)])
+    .map(name => Object.assign(document.createElement("option"), { value: name })));
 }
 function setsText(kind, sets) {
   if (kind === "time") return sets.map(s => `${s.duration_s} s`).join(", ");
@@ -634,8 +628,8 @@ function addExerciseBlock() {
     q(".exsets").replaceChildren(); addSet();
   }
   async function resolve() {
-    const name = q(".exname").value.trim(), key = exKey(name);
-    st.ex = key ? exerciseLib.find(e => exKey(e.name) === key) ?? null : null;
+    const name = q(".exname").value.trim();
+    st.ex = name ? await api(`/exercises/resolve?name=${encodeURIComponent(name)}`).catch(() => null) : null;   // spelling, abbreviations, aliases
     q(".chip").hidden = !st.ex; q(".kindsel").hidden = !!st.ex; q(".exlast").hidden = true; st.prog = null;
     const kind = st.ex ? st.ex.kind : q(".kindsel").value;
     if (st.ex) q(".chip").textContent = KIND[st.ex.kind];
@@ -687,6 +681,132 @@ $("#workoutForm").onsubmit = async e => {
   } catch (err) { $("#workoutResult").textContent = "Fehler: " + err.message; }
 };
 loadExercises();
+
+// ---------- exercise list and exercise page ----------
+const TREND = { up: "trend-up", flat: "trend-flat", down: "trend-down" };
+const trendIcon = t => t ? `<span class="trend ${t}">${icon(TREND[t])}</span>` : "";
+const dayText = d => { const x = new Date(d + "T00:00"), n = new Date();
+  return x.toLocaleDateString("de-DE", { day: "numeric", month: "short", ...(x.getFullYear() !== n.getFullYear() && { year: "numeric" }) }); };
+const signed = w => (w > 0 ? "+" : "−") + kgText(Math.abs(w));
+// The set that stands for a session in lists: heaviest estimate, most reps, longest hold.
+function topSet(kind, sets) {
+  const key = s => kind === "time" ? s.duration_s || 0 : kind === "max_reps" ? s.reps || 0 : s.est_1rm || 0;
+  const s = sets.reduce((a, b) => key(b) > key(a) ? b : a);
+  if (kind === "time") return `${s.duration_s} s`;
+  if (kind === "weight_reps") return `${s.reps} × ${kgText(s.weight_kg || 0)} kg`;
+  return `${s.reps} Wdh.` + (s.weight_kg ? ` mit ${signed(s.weight_kg)} kg` : "");
+}
+let overview = [], exRange = ["90", "180", "365", "all"].includes(localStorage.getItem("exRange")) ? localStorage.getItem("exRange") : "365";
+
+function showTrainView(v) {
+  document.querySelectorAll("#trainSeg button").forEach(b => b.classList.toggle("active", b.dataset.v === v));
+  $("#workoutForm").hidden = v !== "log"; $("#exView").hidden = v !== "ex";
+  if (v === "ex") { $("#exDetail").hidden = true; $("#exListView").hidden = false; loadOverview(); }
+}
+document.querySelectorAll("#trainSeg button").forEach(b => b.onclick = () => showTrainView(b.dataset.v));
+
+async function loadOverview() {
+  try { overview = await api("/exercises/overview"); } catch (e) { $("#exHint").textContent = "Fehler: " + e.message; return; }
+  drawOverview();
+}
+function drawOverview() {
+  const q = $("#exSearch").value.trim().toLowerCase();
+  const items = overview.filter(x => !q || x.name.toLowerCase().includes(q));
+  $("#exCount").textContent = overview.length ? `${items.length} Übungen · zuletzt trainiert zuerst` : "";
+  $("#exHint").textContent = overview.length ? "Pfeil: letzte Einträge im Vergleich zu den davor. Es erscheinen nur Übungen, die du schon gemacht hast."
+    : "Noch keine Übungen. Trag unter „Eintragen“ ein Training mit Übungen ein.";
+  $("#exOverview").replaceChildren(...items.map(x => {
+    const el = document.createElement("li"); el.className = "exitem";
+    const bestText = x.kind === "weight_reps" ? `1RM ${fmt(x.best)}` : x.kind === "max_reps" ? `Best ${x.best}` : `Best ${x.best} s`;
+    el.innerHTML = `<span><b>${esc(x.name)}</b><small>${KIND[x.kind]} · zuletzt ${dayText(x.last.day)}</small></span>
+      <span class="side"><span>${esc(topSet(x.kind, x.last.sets))}</span><small>${bestText} ${trendIcon(x.trend)}</small></span>
+      <span class="chev">${icon("next")}</span>`;
+    el.onclick = () => openExercise(x.id);
+    return el;
+  }));
+}
+$("#exSearch").oninput = drawOverview;
+
+function niceStep(span) { const raw = span / 4, p = 10 ** Math.floor(Math.log10(raw || 1)), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+// Scatter of every set per session with a line through the session bests, x scaled by date.
+function chartSVG(sessions, unit) {
+  const W = 380, H = 200, L = 40, B = 24, T = 14, R = 22;
+  const t = d => new Date(d + "T00:00").getTime();
+  const vals = sessions.flatMap(s => s.pts), lo0 = Math.min(...vals), hi0 = Math.max(...vals);
+  const step = niceStep(hi0 - lo0 || hi0 || 1), lo = Math.max(0, Math.floor((lo0 - step / 2) / step) * step), hi = Math.ceil((hi0 + step / 2) / step) * step;
+  const t0 = t(sessions[0].day), t1 = t(sessions.at(-1).day);
+  const X = d => sessions.length === 1 || t1 === t0 ? (L + W - R) / 2 : L + (t(d) - t0) / (t1 - t0) * (W - L - R);
+  const Y = v => H - B - (v - lo) / (hi - lo) * (H - B - T);
+  let svg = `<svg class="exchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf">`;
+  for (let v = lo; v <= hi + 1e-9; v += step) svg += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#263040"/><text x="0" y="${Y(v) + 3}">${kgText(Math.round(v * 10) / 10)} ${unit}</text>`;
+  svg += `<path d="${sessions.map((s, i) => `${i ? "L" : "M"}${X(s.day).toFixed(1)},${Y(s.best).toFixed(1)}`).join(" ")}" fill="none" stroke="#22c55e" stroke-width="2" stroke-linejoin="round" opacity=".85"/>`;
+  for (const s of sessions) for (const v of s.pts)
+    svg += `<rect x="${X(s.day) - 2.5}" y="${Y(v) - 2.5}" width="5" height="5" fill="#9ca3af" opacity=".6" transform="rotate(45 ${X(s.day)} ${Y(v)})"/>`;
+  const top = [...sessions].sort((a, b) => b.best - a.best).slice(0, 4);   // label the highest sessions only, so labels do not pile up
+  for (const s of top) svg += `<text class="val" x="${X(s.day)}" y="${Y(s.best) - 8}" text-anchor="middle">${kgText(Math.round(s.best * 10) / 10)}</text>`;
+  const first = new Date(t0), last = new Date(t1);
+  for (let m = new Date(first.getFullYear(), first.getMonth() + 1, 1); m <= last; m.setMonth(m.getMonth() + 1)) {
+    const span = (last.getFullYear() - first.getFullYear()) * 12 + last.getMonth() - first.getMonth(), every = span > 24 ? 6 : span > 12 ? 3 : span > 6 ? 2 : 1;
+    if (m.getMonth() % every) continue;
+    svg += `<text x="${X(m.toISOString().slice(0, 10))}" y="${H - 6}" text-anchor="middle">${m.toLocaleDateString("de-DE", { month: "short", ...(m.getMonth() === 0 && { year: "2-digit" }) })}</text>`;
+  }
+  return svg + "</svg>";
+}
+
+async function openExercise(id) {
+  $("#exListView").hidden = true; const box = $("#exDetail"); box.hidden = false; box.textContent = "…";
+  let p;
+  try { p = await api(`/exercises/${id}/progress` + (exRange === "all" ? "" : `?days=${exRange}`)); }
+  catch (e) { box.textContent = "Fehler: " + e.message; return; }
+  const ex = p.exercise, rec = p.records, kind = ex.kind, ss = p.sessions;
+  const lib = exerciseLib.find(e => e.id === id) ?? { aliases: [] };
+  const sessionPts = ss.map(s => ({ day: s.day, ...(kind === "weight_reps"
+    ? { pts: s.sets.map(x => x.est_1rm).filter(v => v != null), best: s.best_1rm }
+    : kind === "max_reps" ? { pts: s.sets.map(x => x.reps).filter(Boolean), best: s.max_reps }
+    : { pts: s.sets.map(x => x.duration_s).filter(Boolean), best: s.longest_s }) })).filter(s => s.pts.length && s.best);
+  const title = kind === "weight_reps" ? "Geschätztes 1RM" : kind === "max_reps" ? "Beste Wiederholungen" : "Haltezeit";
+  const unit = kind === "weight_reps" ? "kg" : kind === "max_reps" ? "Wdh." : "s";
+  let tiles;
+  if (kind === "weight_reps") tiles = [["1RM (gesch.)", rec.est_1rm], ["3 RM", rec.rep_max["3"]], ["5 RM", rec.rep_max["5"]], ["10 RM", rec.rep_max["10"]]].map(([l, v]) => [l, v == null ? "–" : kgText(v)]);
+  else if (kind === "max_reps") tiles = [...rec.reps_by_weight].reverse().slice(0, 4).map(x => [x.weight_kg ? `${signed(x.weight_kg)} kg` : "Körpergewicht", x.reps]);
+  else tiles = [["Längste", rec.longest_s == null ? "–" : rec.longest_s + " s"]];
+  const months = p.monthly.slice(-6), metric = m => kind === "weight_reps" ? m.tonnage : m.reps, mx = Math.max(1, ...months.map(metric));
+  box.innerHTML = `<div class="exdhead"><button type="button" id="exBack" aria-label="Zurück">${icon("prev")}</button><h2>${esc(ex.name)}</h2>
+      <span class="chip">${KIND[kind]}</span><button type="button" id="exEditBtn" aria-label="Übung bearbeiten">${icon("edit")}</button></div>
+    <form class="card exedit" id="exEdit" hidden>
+      <label>Name <input name="name" required maxlength="80" value="${esc(ex.name)}"></label>
+      <label>Messart <select name="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}"${k === kind ? " selected" : ""}>${v}</option>`).join("")}</select></label>
+      <button class="primary">Speichern</button>
+      ${lib.aliases.length ? `<p class="muted">Auch bekannt als: ${esc(lib.aliases.map(a => a.name).join(", "))}</p>` : ""}
+      <label>Ist dasselbe wie …<select id="exMerge"><option value="">Übung wählen</option>${exerciseLib.filter(e => e.id !== id).map(e => `<option value="${e.id}">${esc(e.name)}</option>`).join("")}</select></label>
+      <button type="button" class="danger" id="exMergeBtn">Zusammenführen</button>
+      <p class="muted">Alle Einträge wandern zur gewählten Übung, dieser Name bleibt als Alias erhalten. Das lässt sich nicht rückgängig machen.</p>
+    </form>
+    <div class="seg" id="exRangeSeg">${[["90", "3 M"], ["180", "6 M"], ["365", "1 J"], ["all", "Alle"]].map(([v, l]) => `<button type="button" data-r="${v}"${v === exRange ? ' class="active"' : ""}>${l}</button>`).join("")}</div>
+    <div class="card"><h2>${title}</h2>${sessionPts.length ? chartSVG(sessionPts, unit) + '<small>Jeder Punkt ist ein Satz, die Linie der beste Satz des Trainings.</small>' : '<p class="muted">Im gewählten Zeitraum keine Einträge.</p>'}</div>
+    <div class="card"><h2>Bestwerte</h2><div class="tiles">${tiles.map(([l, v]) => `<div class="tile"><b>${v}</b><small>${esc(l)}</small></div>`).join("")}</div>
+      ${kind === "weight_reps" ? "<small>RM = schwerster Satz mit mindestens so vielen Wiederholungen, nicht geschätzt.</small>" : ""}</div>
+    ${kind !== "time" && months.length ? `<div class="card"><h2>${kind === "weight_reps" ? "Tonnage" : "Wiederholungen"} pro Monat</h2><div class="bars">${months.map(m =>
+      `<div><i style="height:${Math.max(3, metric(m) / mx * 70)}px"></i><small>${new Date(m.month + "-01T00:00").toLocaleDateString("de-DE", { month: "short" })}</small></div>`).join("")}</div>
+      <small>${kind === "weight_reps" ? "Summe aus Wiederholungen × kg" : "Summe aller Sätze"}</small></div>` : ""}
+    <div class="card"><h2>Letzte Einträge</h2><ul class="exhist">${[...ss].reverse().slice(0, 10).map(s =>
+      `<li><span>${esc(setsText(kind, s.sets))}</span><small>${dayText(s.day)}${s.title ? " · " + esc(s.title) : ""}</small></li>`).join("") || '<li class="muted">Keine Einträge.</li>'}</ul></div>`;
+  $("#exBack").onclick = () => { $("#exDetail").hidden = true; $("#exListView").hidden = false; loadOverview(); };
+  $("#exEditBtn").onclick = () => { $("#exEdit").hidden = !$("#exEdit").hidden; };
+  $("#exRangeSeg").onclick = e => { const r = e.target.closest("button")?.dataset.r; if (r) { exRange = r; localStorage.setItem("exRange", r); openExercise(id); } };
+  $("#exEdit").onsubmit = async e => {
+    e.preventDefault(); const f = e.target.elements;
+    try { await api(`/exercises/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: f.name.value, kind: f.kind.value }) });
+      toast("Gespeichert ✓"); await loadExercises(); openExercise(id); } catch (err) { toast("Fehler: " + err.message); }
+  };
+  $("#exMergeBtn").onclick = async () => {
+    const into = +$("#exMerge").value; if (!into) return toast("Erst eine Übung wählen");
+    const target = exerciseLib.find(e => e.id === into);
+    if (!confirm(`„${ex.name}“ mit „${target.name}“ zusammenführen? Das lässt sich nicht rückgängig machen.`)) return;
+    try { await post(`/exercises/${id}/merge`, { into_id: into }); toast("Zusammengeführt ✓"); await loadExercises(); openExercise(into); }
+    catch (err) { toast("Fehler: " + err.message); }
+  };
+}
 
 // Age and weight from Garmin, shown under the form. The estimate uses the weight.
 async function loadProfile() {

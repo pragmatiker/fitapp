@@ -120,3 +120,21 @@ label.check input { width:auto; margin:0; }
 
 /* range picker on the Verlauf tab */
 .seg.range { margin-bottom:12px; } .seg.range button { font-size:.9rem; }
+
+/* workout tab: switch between logging and the exercise list / exercise page */
+.seg.two { grid-template-columns:1fr 1fr; margin-bottom:12px; } .seg.two button { font-size:.9rem; }
+#exSearch { margin-bottom:10px; }
+.exitem { cursor:pointer; } .exitem .side { text-align:right; flex:none; } .exitem .side small { display:flex; justify-content:flex-end; align-items:center; gap:4px; }
+.exitem .chev { color:var(--muted); flex:none; }
+.trend { display:inline-flex; } .trend .icon { width:16px; height:16px; } .trend.up { color:var(--acc); } .trend.down { color:var(--red); } .trend.flat { color:var(--muted); }
+.exdhead { display:flex; align-items:center; gap:8px; margin:2px 4px 12px; } .exdhead h2 { margin:0; flex:1; font-size:1.2rem; }
+.exdhead button { background:none; padding:4px; color:var(--fg); } .exdhead .chip { flex:none; }
+.chip { font-size:.72rem; color:var(--muted); border:1px solid var(--line); border-radius:20px; padding:2px 9px; white-space:nowrap; }
+#exDetail .seg { margin-bottom:12px; } #exDetail .card h2 { margin-bottom:10px; }
+.exchart { display:block; width:100%; height:auto; } .exchart text { fill:var(--muted); font-size:10px; } .exchart text.val { fill:var(--fg); }
+.tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; } .tile { background:#0f141d; border-radius:10px; padding:8px 4px; text-align:center; }
+.tile b { display:block; font-size:1.1rem; } .tile small { font-size:.68rem; }
+.bars { display:flex; align-items:flex-end; height:90px; gap:6px; } .bars div { flex:1; text-align:center; } .bars i { display:block; background:var(--acc); border-radius:4px 4px 0 0; }
+.exhist { list-style:none; margin:0; padding:0; } .exhist li { display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-top:1px solid var(--line); font-size:.88rem; }
+.exhist li small { text-align:right; flex:none; }
+.exedit label { color:var(--fg); } .exedit .row { margin-top:4px; }

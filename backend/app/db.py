@@ -48,6 +48,7 @@ def init_db(bind=None) -> None:
     from . import crud
     with Session(bind) as session:
         crud.migrate_legacy_workout_sets(session)
+        crud.rekey_exercises(session)
 
 
 # Columns added after the first release: (table, column, SQL type and default).
