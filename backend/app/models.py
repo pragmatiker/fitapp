@@ -375,6 +375,20 @@ class WorkoutRead(WorkoutBase):
     exercises: list[WorkoutExerciseRead] = []
 
 
+class WorkoutSetDetail(WorkoutSetRead):
+    est_1rm: float | None = None   # Epley estimate, only for sets with reps and weight above 0
+    pr: bool = False               # beat everything logged for this exercise before this set
+
+
+class WorkoutExerciseDetail(WorkoutExerciseRead):
+    kind: ExerciseKind | None = None
+    sets: list[WorkoutSetDetail] = []
+
+
+class WorkoutDetail(WorkoutRead):
+    exercises: list[WorkoutExerciseDetail] = []
+
+
 # --------------------------------------------------------------------------- garmin cache
 class GarminDaily(SQLModel, table=True):
     __tablename__ = "garmin_daily"

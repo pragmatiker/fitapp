@@ -156,3 +156,42 @@ def test_rekey_merges_exercises_that_now_share_a_key(client):
         s.commit()
         crud.rekey_exercises(s)
     assert client.get("/api/exercises/resolve", params={"name": "pull up"}).json()["name"] == "Pull-up"
+
+
+def test_workout_detail_flags_records_at_the_time(client):
+    log(client, "2026-11-01", [{"exercise": "Deadlift", "sets": [{"reps": 5, "weight_kg": 100}]}])
+    w = log(client, "2026-12-01", [{"exercise": "Deadlift", "sets": [
+        {"reps": 5, "weight_kg": 100}, {"reps": 5, "weight_kg": 110}, {"reps": 5, "weight_kg": 105}]},
+        {"exercise": "Assisted Pull-up", "sets": [{"reps": 6, "weight_kg": -10}]}])
+    d = client.get(f"/api/workouts/{w['id']}").json()
+    dl, pu = d["exercises"]
+    assert [s["pr"] for s in dl["sets"]] == [False, True, False]     # 100 equals the old best, 110 beats it, 105 does not beat 110
+    assert dl["sets"][1]["est_1rm"] == 128.3 and dl["kind"] == "weight_reps"
+    assert pu["sets"][0]["pr"] is False and pu["kind"] == "max_reps"   # first time: nothing to beat
+    later = log(client, "2026-12-02", [{"exercise": "Deadlift", "sets": [{"reps": 5, "weight_kg": 108}]}])
+    assert client.get(f"/api/workouts/{later['id']}").json()["exercises"][0]["sets"][0]["pr"] is False   # 110 was logged before
+    first = client.get(f"/api/workouts/{client.get('/api/workouts', params={'start': '2026-11-01', 'end': '2026-11-01'}).json()[0]['id']}").json()
+    assert first["exercises"][0]["sets"][0]["pr"] is False
+    assert client.get("/api/workouts/999").status_code == 404
+
+
+def test_update_workout_replaces_everything(client):
+    w = client.post("/api/workouts", json={"day": "2026-12-01", "title": "Alt", "duration_min": 60, "body_weight_kg": 80,
+                                           "workout_type": "calisthenics", "intensity": "moderate",
+                                           "exercises": [{"exercise": "Dips", "sets": [{"reps": 10}] * 3}]}).json()
+    assert w["kcal"] == 304 and not w["kcal_is_manual"]               # 3.8 x 80 kg x 1 h
+    r = client.put(f"/api/workouts/{w['id']}", json={"day": "2026-12-02", "title": "Neu", "duration_min": 30, "workout_type": "calisthenics",
+                                                     "intensity": "vigorous", "exercises": [{"exercise": "dips", "sets": [{"reps": 12}]},
+                                                                                           {"exercise": "Plank", "sets": [{"duration_s": 60}]}]})
+    assert r.status_code == 200, r.text
+    new = r.json()
+    assert new["id"] == w["id"] and new["day"] == "2026-12-02" and new["title"] == "Neu" and new["kcal"] == 320   # 8 x 80 kg x 0.5 h, weight kept
+    assert [e["exercise"] for e in new["exercises"]] == ["Dips", "Plank"] and [len(e["sets"]) for e in new["exercises"]] == [1, 1]
+    assert len(client.get("/api/workouts", params={"start": "2026-12-01", "end": "2026-12-02"}).json()) == 1
+    typed = client.put(f"/api/workouts/{w['id']}", json={"day": "2026-12-02", "title": "Neu", "duration_min": 30, "kcal": 111}).json()
+    assert typed["kcal"] == 111 and typed["kcal_is_manual"] and typed["exercises"] == []
+    assert client.put("/api/workouts/999", json={"day": "2026-12-02", "title": "x", "duration_min": 30, "kcal": 1}).status_code == 404
+    from sqlmodel import select
+    from app.models import WorkoutSet
+    with Session(engine) as s:
+        assert s.exec(select(WorkoutSet)).all() == []                    # old sets are gone with their exercises

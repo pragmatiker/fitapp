@@ -37,8 +37,11 @@ from .models import (
     Settings,
     Workout,
     WorkoutCreate,
+    WorkoutDetail,
     WorkoutExercise,
+    WorkoutExerciseDetail,
     WorkoutSet,
+    WorkoutSetDetail,
     WorkoutType,
     utcnow,
 )
@@ -237,26 +240,117 @@ def latest_weight(session: Session) -> float | None:
     ).first()
 
 
-def create_workout(session: Session, data: WorkoutCreate) -> Workout:
-    """Save a workout. Without kcal, estimates it from MET; body weight falls back to the last Garmin weight."""
+def _workout_values(session: Session, data: WorkoutCreate, fallback_weight: float | None = None) -> tuple[dict, float, bool]:
+    """Column values, kcal and whether kcal was typed in. Without kcal it is estimated from MET x body weight x time."""
     values = data.model_dump(exclude={"exercises", "kcal"})
     kcal, manual = data.kcal, data.kcal is not None
     if kcal is None:
-        bw = data.body_weight_kg or latest_weight(session)
+        bw = data.body_weight_kg or fallback_weight or latest_weight(session)
         if not bw:
             raise ValueError("body_weight_kg is needed to estimate calories (no Garmin weight cached yet)")
         values["body_weight_kg"] = bw
         kcal = estimate_workout_kcal(data.workout_type, data.intensity, data.duration_min, bw)
-    workout = Workout(**values, kcal=kcal, kcal_is_manual=manual)
+    return values, kcal, manual
+
+
+def _build_exercises(session: Session, data: WorkoutCreate) -> list[WorkoutExercise]:
+    out = []
     for i, ex in enumerate(data.exercises):
         exercise = get_or_create_exercise(session, ex.exercise, ex.kind, ex.sets)
-        workout.exercises.append(WorkoutExercise(
+        out.append(WorkoutExercise(
             exercise=exercise.name, exercise_id=exercise.id, note=ex.note, position=i,
             sets=[WorkoutSet(**st.model_dump(), position=j) for j, st in enumerate(ex.sets)]))
+    return out
+
+
+def create_workout(session: Session, data: WorkoutCreate) -> Workout:
+    """Save a workout. Without kcal, estimates it from MET; body weight falls back to the last Garmin weight."""
+    values, kcal, manual = _workout_values(session, data)
+    workout = Workout(**values, kcal=kcal, kcal_is_manual=manual)
+    workout.exercises = _build_exercises(session, data)
     session.add(workout)
     session.commit()
     session.refresh(workout)
     return workout
+
+
+def update_workout(session: Session, workout_id: int, data: WorkoutCreate) -> Workout:
+    """Replace a workout with corrected values: same row and id, new fields, exercises and sets.
+    kcal is estimated again unless typed in; the body weight stored with the workout is kept for that."""
+    workout = session.get(Workout, workout_id)
+    if workout is None:
+        raise NotFound(f"workout {workout_id}")
+    values, kcal, manual = _workout_values(session, data, workout.body_weight_kg)
+    for key, value in values.items():
+        setattr(workout, key, value)
+    workout.kcal, workout.kcal_is_manual = kcal, manual
+    workout.exercises = _build_exercises(session, data)    # old rows go with delete-orphan
+    session.commit()
+    session.refresh(workout)
+    return workout
+
+
+def get_workout(session: Session, workout_id: int) -> Workout:
+    workout = session.get(Workout, workout_id)
+    if workout is None:
+        raise NotFound(f"workout {workout_id}")
+    return workout
+
+
+def _is_record(kind: ExerciseKind, rec: dict, reps: int | None, weight: float | None, duration: int | None) -> bool:
+    """Does this set beat the records in `rec` (shape of exercise_progress()["records"])? Never without history."""
+    if kind == ExerciseKind.time:
+        return rec["longest_s"] is not None and bool(duration) and duration > rec["longest_s"]
+    if not reps:
+        return False
+    if kind == ExerciseKind.weight_reps:
+        e = estimated_1rm(reps, weight)
+        return (e is not None and rec["est_1rm"] is not None
+                and (round(e, 1) > rec["est_1rm"] or (reps <= 10 and weight > rec["rep_max"].get(str(reps), 0))))
+    if not rec["reps_by_weight"]:
+        return False
+    w = weight or 0.0
+    same = next((x for x in rec["reps_by_weight"] if x["weight_kg"] == w), None)
+    return reps > same["reps"] if same else w > max(x["weight_kg"] for x in rec["reps_by_weight"])
+
+
+def _fold_record(kind: ExerciseKind, rec: dict, reps: int | None, weight: float | None, duration: int | None) -> None:
+    """Add a set to the records, so a later set of the same workout must beat it too."""
+    if duration:
+        rec["longest_s"] = max(rec["longest_s"] or 0, duration)
+    if not reps:
+        return
+    e = estimated_1rm(reps, weight)
+    if e is not None:
+        rec["est_1rm"] = max(rec["est_1rm"] or 0, round(e, 1))
+        for n in range(1, min(reps, 10) + 1):
+            rec["rep_max"][str(n)] = max(rec["rep_max"].get(str(n), 0), weight)
+    w = weight or 0.0
+    same = next((x for x in rec["reps_by_weight"] if x["weight_kg"] == w), None)
+    if same:
+        same["reps"] = max(same["reps"], reps)
+    else:
+        rec["reps_by_weight"].append({"weight_kg": w, "reps": reps})
+
+
+def workout_detail(session: Session, workout_id: int) -> WorkoutDetail:
+    """A workout with, per set, its 1RM estimate and whether it was a record at the time (against all earlier workouts)."""
+    workout = get_workout(session, workout_id)
+    detail = WorkoutDetail.model_validate(workout)
+    for ex_row, ex_out in zip(workout.exercises, detail.exercises):
+        exercise = session.get(Exercise, ex_row.exercise_id) if ex_row.exercise_id else None
+        kind = exercise.kind if exercise else None
+        ex_out.kind = kind
+        rec = None
+        if exercise:
+            prior = exercise_progress(session, exercise.id, before=(workout.day, workout.id))["records"]
+            rec = {**prior, "rep_max": dict(prior["rep_max"]), "reps_by_weight": [dict(x) for x in prior["reps_by_weight"]]}
+        for st in ex_out.sets:
+            st.est_1rm = _r(estimated_1rm(st.reps, st.weight_kg))
+            if rec is not None:
+                st.pr = _is_record(kind, rec, st.reps, st.weight_kg, st.duration_s)
+                _fold_record(kind, rec, st.reps, st.weight_kg, st.duration_s)
+    return detail
 
 
 def list_workouts(session: Session, start: date, end: date) -> list[Workout]:
@@ -399,22 +493,25 @@ def _r(x: float | None) -> float | None:
     return None if x is None else round(x, 1)
 
 
-def exercise_progress(session: Session, exercise_id: int, days: int | None = None, today: date | None = None) -> dict:
+def exercise_progress(session: Session, exercise_id: int, days: int | None = None, today: date | None = None,
+                      before: tuple[date, int] | None = None) -> dict:
     """History of one exercise: sessions (oldest first), records over all time, monthly totals, last session.
 
     Which numbers matter follows `kind`: weight_reps has estimated 1RM, rep maxima (best weight for at least n reps)
     and tonnage (reps x weight); max_reps has the best reps per added weight or assistance; time has the longest hold.
     `days` only limits `sessions` and `monthly`; records and `last` always look at everything.
+    `before=(day, workout_id)` leaves out that workout and everything after it (records as they were at that time).
     """
     exercise = session.get(Exercise, exercise_id)
     if exercise is None:
         raise NotFound(f"exercise {exercise_id}")
-    rows = session.exec(
-        select(WorkoutSet, Workout.day, Workout.id, Workout.title, WorkoutExercise.id)
-        .join(WorkoutExercise, col(WorkoutSet.workout_exercise_id) == col(WorkoutExercise.id))
-        .join(Workout, col(WorkoutExercise.workout_id) == col(Workout.id))
-        .where(WorkoutExercise.exercise_id == exercise_id)
-        .order_by(col(Workout.day), col(Workout.id), col(WorkoutExercise.position), col(WorkoutSet.position))).all()
+    stmt = (select(WorkoutSet, Workout.day, Workout.id, Workout.title, WorkoutExercise.id)
+            .join(WorkoutExercise, col(WorkoutSet.workout_exercise_id) == col(WorkoutExercise.id))
+            .join(Workout, col(WorkoutExercise.workout_id) == col(Workout.id))
+            .where(WorkoutExercise.exercise_id == exercise_id))
+    if before:
+        stmt = stmt.where(or_(col(Workout.day) < before[0], (col(Workout.day) == before[0]) & (col(Workout.id) < before[1])))
+    rows = session.exec(stmt.order_by(col(Workout.day), col(Workout.id), col(WorkoutExercise.position), col(WorkoutSet.position))).all()
 
     sessions: dict[int, dict] = {}
     rm: dict[int, float] = {}
