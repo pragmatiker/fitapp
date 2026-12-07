@@ -7,12 +7,16 @@ import zlib
 from collections import defaultdict
 from datetime import date, timedelta
 
+from sqlalchemy import text
 from sqlmodel import Session, col, func, or_, select
 
 from .models import (
     ApiKey,
     ApiKeyStatus,
     DaySummary,
+    Exercise,
+    ExerciseKind,
+    ExerciseUpdate,
     FoodItem,
     FoodItemCreate,
     FoodItemUpdate,
@@ -33,6 +37,7 @@ from .models import (
     Workout,
     WorkoutCreate,
     WorkoutExercise,
+    WorkoutSet,
     WorkoutType,
     utcnow,
 )
@@ -242,7 +247,11 @@ def create_workout(session: Session, data: WorkoutCreate) -> Workout:
         values["body_weight_kg"] = bw
         kcal = estimate_workout_kcal(data.workout_type, data.intensity, data.duration_min, bw)
     workout = Workout(**values, kcal=kcal, kcal_is_manual=manual)
-    workout.exercises = [WorkoutExercise(**ex.model_dump(), position=i) for i, ex in enumerate(data.exercises)]
+    for i, ex in enumerate(data.exercises):
+        exercise = get_or_create_exercise(session, ex.exercise, ex.kind, ex.sets)
+        workout.exercises.append(WorkoutExercise(
+            exercise=exercise.name, exercise_id=exercise.id, note=ex.note, position=i,
+            sets=[WorkoutSet(**st.model_dump(), position=j) for j, st in enumerate(ex.sets)]))
     session.add(workout)
     session.commit()
     session.refresh(workout)
@@ -260,6 +269,162 @@ def delete_workout(session: Session, workout_id: int) -> None:
     if workout is None:
         raise NotFound(f"workout {workout_id}")
     session.delete(workout)
+    session.commit()
+
+
+# --------------------------------------------------------------------------- exercises and progression
+def exercise_key(name: str) -> str:
+    """Spelling-proof identity: lower case, single spaces, plural 's' of the last word dropped ("Back Squats" = "back squat")."""
+    words = " ".join(name.lower().split()).split(" ")
+    if not words[0]:
+        raise ValueError("exercise name is empty")
+    last = words[-1]
+    if len(last) > 3 and last.endswith("s") and not last.endswith("ss"):
+        words[-1] = last[:-1]
+    return " ".join(words)
+
+
+def infer_kind(sets) -> ExerciseKind:
+    """Guess what counts as progress from a first logged set; the user can change it later."""
+    if any(s.duration_s and not s.reps for s in sets):
+        return ExerciseKind.time
+    if any((s.weight_kg or 0) > 0 for s in sets):
+        return ExerciseKind.weight_reps
+    return ExerciseKind.max_reps
+
+
+def get_or_create_exercise(session: Session, name: str, kind: ExerciseKind | None = None, sets=()) -> Exercise:
+    key = exercise_key(name)
+    exercise = session.exec(select(Exercise).where(Exercise.key == key)).first()
+    if exercise is None:
+        exercise = Exercise(key=key, name=" ".join(name.split()), kind=kind or infer_kind(sets))
+        session.add(exercise)
+        session.flush()
+    return exercise
+
+
+def search_exercises(session: Session, q: str = "", limit: int = 50) -> list[Exercise]:
+    stmt = select(Exercise).order_by(col(Exercise.name))
+    if q.strip():
+        stmt = stmt.where(col(Exercise.key).contains(exercise_key(q)))
+    return list(session.exec(stmt.limit(limit)))
+
+
+def update_exercise(session: Session, exercise_id: int, data: ExerciseUpdate) -> Exercise:
+    exercise = session.get(Exercise, exercise_id)
+    if exercise is None:
+        raise NotFound(f"exercise {exercise_id}")
+    if data.name is not None:
+        key = exercise_key(data.name)
+        other = session.exec(select(Exercise).where(Exercise.key == key, Exercise.id != exercise_id)).first()
+        if other:
+            raise ValueError(f"'{other.name}' already exists")
+        exercise.key, exercise.name = key, " ".join(data.name.split())
+        for we in session.exec(select(WorkoutExercise).where(WorkoutExercise.exercise_id == exercise_id)):
+            we.exercise = exercise.name
+    if data.kind is not None:
+        exercise.kind = data.kind
+    session.commit()
+    session.refresh(exercise)
+    return exercise
+
+
+def estimated_1rm(reps: int | None, weight_kg: float | None) -> float | None:
+    """Epley: weight x (1 + reps / 30). One rep is the weight itself. None for sets without load."""
+    if not reps or not weight_kg or weight_kg <= 0:
+        return None
+    return weight_kg if reps == 1 else weight_kg * (1 + reps / 30)
+
+
+def _r(x: float | None) -> float | None:
+    return None if x is None else round(x, 1)
+
+
+def exercise_progress(session: Session, exercise_id: int, days: int | None = None, today: date | None = None) -> dict:
+    """History of one exercise: sessions (oldest first), records over all time, monthly totals, last session.
+
+    Which numbers matter follows `kind`: weight_reps has estimated 1RM, rep maxima (best weight for at least n reps)
+    and tonnage (reps x weight); max_reps has the best reps per added weight or assistance; time has the longest hold.
+    `days` only limits `sessions` and `monthly`; records and `last` always look at everything.
+    """
+    exercise = session.get(Exercise, exercise_id)
+    if exercise is None:
+        raise NotFound(f"exercise {exercise_id}")
+    rows = session.exec(
+        select(WorkoutSet, Workout.day, Workout.id, Workout.title, WorkoutExercise.id)
+        .join(WorkoutExercise, col(WorkoutSet.workout_exercise_id) == col(WorkoutExercise.id))
+        .join(Workout, col(WorkoutExercise.workout_id) == col(Workout.id))
+        .where(WorkoutExercise.exercise_id == exercise_id)
+        .order_by(col(Workout.day), col(Workout.id), col(WorkoutExercise.position), col(WorkoutSet.position))).all()
+
+    sessions: dict[int, dict] = {}
+    rm: dict[int, float] = {}
+    by_weight: dict[float, int] = {}
+    best_1rm, longest = None, None
+    for st, day, workout_id, title, we_id in rows:
+        e1 = estimated_1rm(st.reps, st.weight_kg)
+        sess = sessions.setdefault(we_id, {"day": day, "workout_id": workout_id, "title": title, "sets": [],
+                                           "best_1rm": None, "tonnage": 0.0, "reps": 0, "max_reps": 0, "longest_s": None})
+        sess["sets"].append({"reps": st.reps, "weight_kg": st.weight_kg, "duration_s": st.duration_s, "est_1rm": _r(e1)})
+        sess["reps"] += st.reps or 0
+        sess["max_reps"] = max(sess["max_reps"], st.reps or 0)
+        if st.reps and st.weight_kg and st.weight_kg > 0:
+            sess["tonnage"] += st.reps * st.weight_kg
+        if e1 is not None:
+            sess["best_1rm"] = max(sess["best_1rm"] or 0, e1)
+            best_1rm = max(best_1rm or 0, e1)
+            for n in range(1, min(st.reps, 10) + 1):
+                rm[n] = max(rm.get(n, 0), st.weight_kg)
+        if st.reps:
+            w = st.weight_kg or 0.0
+            by_weight[w] = max(by_weight.get(w, 0), st.reps)
+        if st.duration_s:
+            sess["longest_s"] = max(sess["longest_s"] or 0, st.duration_s)
+            longest = max(longest or 0, st.duration_s)
+
+    ordered = list(sessions.values())
+    last = ordered[-1] if ordered else None
+    if days is not None:
+        cutoff = (today or date.today()) - timedelta(days=days)
+        ordered = [x for x in ordered if x["day"] >= cutoff]
+    monthly: dict[str, dict] = {}
+    for x in ordered:
+        m = monthly.setdefault(x["day"].strftime("%Y-%m"), {"month": x["day"].strftime("%Y-%m"), "tonnage": 0.0, "reps": 0})
+        m["tonnage"] += x["tonnage"]
+        m["reps"] += x["reps"]
+    for x in [*ordered, *([last] if last else [])]:
+        x["tonnage"] = round(x["tonnage"], 1)
+        x["best_1rm"] = _r(x["best_1rm"])
+    return {
+        "exercise": {"id": exercise.id, "name": exercise.name, "kind": exercise.kind},
+        "records": {"est_1rm": _r(best_1rm), "rep_max": {str(n): w for n, w in sorted(rm.items())},
+                    "reps_by_weight": [{"weight_kg": w, "reps": r} for w, r in sorted(by_weight.items())],
+                    "longest_s": longest},
+        "sessions": ordered,
+        "monthly": [{**m, "tonnage": round(m["tonnage"], 1)} for m in monthly.values()],
+        "last": last,
+    }
+
+
+def migrate_legacy_workout_sets(session: Session) -> None:
+    """Older databases keep one row per exercise with sets / reps / added_weight_kg / duration_s.
+    Turn those into WorkoutSet rows and link every exercise to the library. Safe to run on every start."""
+    cols = {r[1] for r in session.connection().exec_driver_sql("PRAGMA table_info(workout_exercise)")}
+    legacy = {"sets", "reps", "added_weight_kg", "duration_s"} <= cols
+    select_sql = "SELECT id, exercise, sets, reps, added_weight_kg, duration_s FROM workout_exercise WHERE exercise_id IS NULL" \
+        if legacy else "SELECT id, exercise, NULL, NULL, NULL, NULL FROM workout_exercise WHERE exercise_id IS NULL"
+    rows = session.connection().exec_driver_sql(select_sql).all()
+    for we_id, name, count, reps, weight, duration in rows:
+        if not name or not name.strip():
+            continue
+        has_sets = session.exec(select(WorkoutSet.id).where(WorkoutSet.workout_exercise_id == we_id)).first()
+        sets = []
+        if not has_sets and any(v is not None for v in (reps, weight, duration)):
+            sets = [WorkoutSet(workout_exercise_id=we_id, position=i, reps=reps, weight_kg=weight, duration_s=duration)
+                    for i in range(count if count and count > 0 else 1)]
+        exercise = get_or_create_exercise(session, name, None, sets)
+        session.add_all(sets)
+        session.execute(text("UPDATE workout_exercise SET exercise_id = :e WHERE id = :i"), {"e": exercise.id, "i": we_id})
     session.commit()
 
 
