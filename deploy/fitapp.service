@@ -1,0 +1,25 @@
+# FitApp backend (uvicorn). Install: see "Deploy" in the README.
+# Paths and user below match the current server; change them if the checkout lives elsewhere.
+[Unit]
+Description=FitApp (uvicorn)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=docker_apps
+WorkingDirectory=/home/docker_apps/apps/fitapp/fitapp/backend
+# Defaults; override in /etc/default/fitapp (FITAPP_HOST=172.17.0.1 keeps the port off the public interface).
+Environment=FITAPP_HOST=0.0.0.0
+Environment=FITAPP_PORT=8501
+# Optional file; keys and FITAPP_DB can stay in backend/.env, which the app reads itself.
+EnvironmentFile=-/etc/default/fitapp
+ExecStart=/home/docker_apps/apps/fitapp/fitapp/backend/.venv/bin/uvicorn app.main:app --host ${FITAPP_HOST} --port ${FITAPP_PORT}
+Restart=always
+RestartSec=3
+# The app only needs its own checkout and database.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

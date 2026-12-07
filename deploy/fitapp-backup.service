@@ -1,0 +1,7 @@
+[Unit]
+Description=FitApp database backup
+
+[Service]
+Type=oneshot
+User=docker_apps
+ExecStart=/home/docker_apps/apps/fitapp/fitapp/deploy/backup.sh daily

@@ -57,6 +57,34 @@ access_control:
 When the login session expires while the app is open, the app notices (401 or a redirect on an API call) and reloads,
 so the proxy sends you to the login page. HTTP basic auth at the proxy works too.
 
+## Deploy (systemd)
+
+`deploy/` holds a systemd unit for uvicorn (restarts on crash and reboot, survives a closed SSH session), a daily database
+backup and a deploy script. The paths and the user `docker_apps` inside the files match the current server; edit them if the checkout lives elsewhere.
+
+```bash
+cd ~/apps/fitapp/fitapp
+sudo cp deploy/fitapp.service deploy/fitapp-backup.service deploy/fitapp-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+# stop the uvicorn that runs in the terminal first, it holds port 8501
+sudo systemctl enable --now fitapp fitapp-backup.timer
+sudo systemctl status fitapp                 # logs: journalctl -u fitapp -f
+```
+
+Update afterwards with `deploy/deploy.sh`: backup, `git pull --ff-only`, `pip install`, restart, then it waits for `/api/health`
+and prints the log if the app does not come up. The restart needs sudo without a password, for example with
+`echo 'docker_apps ALL=(root) NOPASSWD: /usr/bin/systemctl restart fitapp' | sudo tee /etc/sudoers.d/fitapp`
+(check the path with `command -v systemctl`).
+
+- **Bind address and port**: defaults are `0.0.0.0:8501`. To keep the port off the public interface, put `FITAPP_HOST=172.17.0.1`
+  (the docker0 address that `host.docker.internal` points to) into `/etc/default/fitapp` and restart. Do not use `127.0.0.1`: a Caddy in Docker cannot reach it.
+- **Keys and `FITAPP_DB`** stay in `backend/.env`, which the app reads from its working directory.
+- **Backups**: `deploy/backup.sh [label]` copies the SQLite file with SQLite's online backup (consistent while the app runs),
+  checks it and gzips it to `~/fitapp-backups/` (`BACKUP_DIR`), keeping the newest 14 (`KEEP`). The timer runs it daily at 03:30,
+  `deploy.sh` runs it before every update because the app migrates the database on start.
+  Restore: `sudo systemctl stop fitapp`, `gunzip -c <backup>.db.gz > backend/data/fitapp.db`, `sudo systemctl start fitapp`.
+  The copies live on the same server, so also copy `~/fitapp-backups/` somewhere else (rsync, restic) to survive a disk failure.
+
 ## What works
 
 | Feature | How |

@@ -47,6 +47,11 @@ from .models import (
 )
 
 
+def ping(session: Session) -> None:
+    """Raise if the database cannot answer a trivial query (used by /api/health)."""
+    session.exec(text("SELECT 1"))
+
+
 class NotFound(LookupError):
     """Raised when a referenced row doesn't exist. Routers can map it to HTTP 404."""
 
