@@ -15,6 +15,7 @@ from .models import (
     ApiKeyStatus,
     DaySummary,
     Exercise,
+    ExerciseAlias,
     ExerciseKind,
     ExerciseUpdate,
     FoodItem,
@@ -273,13 +274,22 @@ def delete_workout(session: Session, workout_id: int) -> None:
 
 
 # --------------------------------------------------------------------------- exercises and progression
+EXERCISE_ABBREVIATIONS = {
+    "rdl": "romanian deadlift", "db": "dumbbell", "kb": "kettlebell", "bb": "barbell", "ohp": "overhead press",
+    "t2b": "toes to bar", "ttb": "toes to bar", "c2b": "chest to bar", "hspu": "handstand push up", "sl": "single leg",
+}
+
+
 def exercise_key(name: str) -> str:
-    """Spelling-proof identity: lower case, single spaces, plural 's' of the last word dropped ("Back Squats" = "back squat")."""
-    words = " ".join(name.lower().split()).split(" ")
-    if not words[0]:
+    """Spelling-proof identity: lower case, hyphens as spaces, common abbreviations written out (RDL = romanian deadlift),
+    plural 's' of the last word dropped ("Back Squats" = "back squat")."""
+    words: list[str] = []
+    for w in name.lower().replace("-", " ").split():
+        words.extend(EXERCISE_ABBREVIATIONS.get(w, w).split())
+    if not words:
         raise ValueError("exercise name is empty")
     last = words[-1]
-    if len(last) > 3 and last.endswith("s") and not last.endswith("ss"):
+    if len(last) >= 3 and last.endswith("s") and not last.endswith(("ss", "us", "is")):
         words[-1] = last[:-1]
     return " ".join(words)
 
@@ -293,20 +303,69 @@ def infer_kind(sets) -> ExerciseKind:
     return ExerciseKind.max_reps
 
 
-def get_or_create_exercise(session: Session, name: str, kind: ExerciseKind | None = None, sets=()) -> Exercise:
-    key = exercise_key(name)
+def resolve_exercise(session: Session, name: str) -> Exercise | None:
+    """The exercise a typed name stands for: by its key, else through an alias left by a merge."""
+    try:
+        key = exercise_key(name)
+    except ValueError:
+        return None
     exercise = session.exec(select(Exercise).where(Exercise.key == key)).first()
     if exercise is None:
-        exercise = Exercise(key=key, name=" ".join(name.split()), kind=kind or infer_kind(sets))
+        alias = session.exec(select(ExerciseAlias).where(ExerciseAlias.key == key)).first()
+        exercise = session.get(Exercise, alias.exercise_id) if alias else None
+    return exercise
+
+
+def get_or_create_exercise(session: Session, name: str, kind: ExerciseKind | None = None, sets=()) -> Exercise:
+    exercise = resolve_exercise(session, name)
+    if exercise is None:
+        exercise = Exercise(key=exercise_key(name), name=" ".join(name.split()), kind=kind or infer_kind(sets))
         session.add(exercise)
         session.flush()
     return exercise
 
 
+def merge_exercises(session: Session, source_id: int, target_id: int) -> Exercise:
+    """Fold one exercise into another: its workouts move over and its name stays findable as an alias."""
+    if source_id == target_id:
+        raise ValueError("an exercise cannot be merged into itself")
+    source, target = session.get(Exercise, source_id), session.get(Exercise, target_id)
+    if source is None or target is None:
+        raise NotFound(f"exercise {source_id if source is None else target_id}")
+    for we in session.exec(select(WorkoutExercise).where(WorkoutExercise.exercise_id == source_id)):
+        we.exercise_id, we.exercise = target.id, target.name
+    for alias in list(source.aliases):
+        alias.exercise_id = target.id
+    if not session.exec(select(ExerciseAlias).where(ExerciseAlias.key == source.key)).first():
+        session.add(ExerciseAlias(key=source.key, name=source.name, exercise_id=target.id))
+    session.flush()
+    session.refresh(source)
+    session.delete(source)
+    session.commit()
+    session.refresh(target)
+    return target
+
+
+def rekey_exercises(session: Session) -> None:
+    """Recompute every key after exercise_key changed; exercises that now share a key are merged."""
+    for exercise in list(session.exec(select(Exercise).order_by(col(Exercise.id)))):
+        key = exercise_key(exercise.name)
+        if key == exercise.key:
+            continue
+        other = session.exec(select(Exercise).where(Exercise.key == key, Exercise.id != exercise.id)).first()
+        if other:
+            merge_exercises(session, exercise.id, other.id)
+        else:
+            exercise.key = key
+            session.commit()
+
+
 def search_exercises(session: Session, q: str = "", limit: int = 50) -> list[Exercise]:
     stmt = select(Exercise).order_by(col(Exercise.name))
     if q.strip():
-        stmt = stmt.where(col(Exercise.key).contains(exercise_key(q)))
+        key = exercise_key(q)
+        alias_ids = select(ExerciseAlias.exercise_id).where(col(ExerciseAlias.key).contains(key))
+        stmt = stmt.where(or_(col(Exercise.key).contains(key), col(Exercise.id).in_(alias_ids)))
     return list(session.exec(stmt.limit(limit)))
 
 
@@ -404,6 +463,35 @@ def exercise_progress(session: Session, exercise_id: int, days: int | None = Non
         "monthly": [{**m, "tonnage": round(m["tonnage"], 1)} for m in monthly.values()],
         "last": last,
     }
+
+
+def exercise_overview(session: Session) -> list[dict]:
+    """One line per exercise that was ever logged: last session, best value, and a trend (last k sessions vs the k before)."""
+    out = []
+    for exercise in session.exec(select(Exercise)):
+        p = exercise_progress(session, exercise.id)
+        sessions = [x for x in p["sessions"]]
+        if not sessions:
+            continue
+        rec, kind = p["records"], exercise.kind
+        if kind == ExerciseKind.weight_reps:
+            best, metric = rec["est_1rm"], [x["best_1rm"] or 0 for x in sessions]
+        elif kind == ExerciseKind.max_reps:
+            hardest = rec["reps_by_weight"][-1] if rec["reps_by_weight"] else None
+            best, metric = (hardest or {}).get("reps"), [x["max_reps"] for x in sessions]
+        else:
+            best, metric = rec["longest_s"], [x["longest_s"] or 0 for x in sessions]
+        trend = None
+        k = min(3, len(metric) // 2)
+        if k:
+            recent, before = sum(metric[-k:]) / k, sum(metric[-2 * k:-k]) / k
+            if before:
+                change = recent / before - 1
+                trend = "up" if change > 0.02 else "down" if change < -0.02 else "flat"
+        out.append({"id": exercise.id, "name": exercise.name, "kind": kind, "last": sessions[-1], "best": best,
+                    "best_weight_kg": (rec["reps_by_weight"][-1]["weight_kg"] if kind == ExerciseKind.max_reps and rec["reps_by_weight"] else None),
+                    "trend": trend, "sessions": len(sessions)})
+    return sorted(out, key=lambda x: (x["last"]["day"], x["last"]["workout_id"]), reverse=True)
 
 
 def migrate_legacy_workout_sets(session: Session) -> None:

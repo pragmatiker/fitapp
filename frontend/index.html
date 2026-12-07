@@ -23,6 +23,9 @@
     <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8 8.5v7M11 8.5v7M13.5 8.5v7M16 8.5v7"/></symbol>
     <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4.5 8H7l1.5-2.5h7L17 8h2.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-8A1.5 1.5 0 0 1 4.5 8z"/><circle cx="12" cy="13.2" r="3.4"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-trend-up" viewBox="0 0 24 24"><path d="M6 18L18 6M9 6h9v9"/></symbol>
+    <symbol id="i-trend-flat" viewBox="0 0 24 24"><path d="M4 12h15M14 7l5 5-5 5"/></symbol>
+    <symbol id="i-trend-down" viewBox="0 0 24 24"><path d="M6 6l12 12M18 9v9H9"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4.5L6 20V5a1 1 0 0 1 1-1z"/></symbol>
@@ -149,6 +152,18 @@
 
     <!-- WORKOUT -->
     <section id="tab-workout" class="tab">
+      <div class="seg two" id="trainSeg">
+        <button type="button" data-v="log" class="active">Eintragen</button><button type="button" data-v="ex">Übungen</button>
+      </div>
+      <div id="exView" hidden>
+        <div id="exListView">
+          <input id="exSearch" type="search" placeholder="Übung suchen" autocomplete="off">
+          <p class="muted" id="exCount"></p>
+          <ul class="list" id="exOverview"></ul>
+          <p class="muted" id="exHint"></p>
+        </div>
+        <div id="exDetail" hidden></div>
+      </div>
       <form id="workoutForm" class="card">
         <h2>Training eintragen</h2>
         <label>Titel <input name="title" placeholder="z. B. Pull Day, Murph, Skills"></label>

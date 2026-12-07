@@ -29,7 +29,7 @@ def log(client, day, exercises, title="Training"):
 def test_key_folds_spelling_variants():
     assert crud.exercise_key("Back Squats") == crud.exercise_key(" back  squat ") == "back squat"
     assert crud.exercise_key("Shoulder Press") == "shoulder press"
-    assert crud.exercise_key("Push-ups") == "push-up"
+    assert crud.exercise_key("Push-ups") == "push up"
     with pytest.raises(ValueError):
         crud.exercise_key("  ")
 
@@ -109,3 +109,50 @@ def test_legacy_rows_are_migrated(client):
     assert [(x["reps"], x["weight_kg"]) for x in dips["sets"]] == [(10, -20)] * 3 and dips["exercise_id"]
     assert plank["sets"] == [] and plank["exercise_id"]
     assert client.get("/api/exercises", params={"q": "dips"}).json()[0]["kind"] == "max_reps"
+
+
+def test_abbreviations_and_hyphens_fold():
+    from app.crud import exercise_key as k
+    assert k("Single Leg RDL") == k("single leg romanian deadlift") == "single leg romanian deadlift"
+    assert k("DB Bench Press") == k("Dumbbell Bench Press")
+    assert k("Toes-to-Bars") == k("T2B") == "toes to bar"
+    assert k("Pull-ups") == k("pull up")
+
+
+def test_resolve_and_merge_leave_an_alias(client):
+    log(client, "2026-12-01", [{"exercise": "Pushup", "sets": [{"reps": 20}]}])
+    log(client, "2026-12-02", [{"exercise": "Push-up", "sets": [{"reps": 25}]}])
+    ids = {e["name"]: e["id"] for e in client.get("/api/exercises").json()}
+    assert set(ids) == {"Pushup", "Push-up"}
+    assert client.post(f"/api/exercises/{ids['Pushup']}/merge", json={"into_id": ids["Pushup"]}).status_code == 422
+    assert client.post("/api/exercises/999/merge", json={"into_id": ids["Push-up"]}).status_code == 404
+    merged = client.post(f"/api/exercises/{ids['Pushup']}/merge", json={"into_id": ids["Push-up"]}).json()
+    assert merged["name"] == "Push-up" and [a["name"] for a in merged["aliases"]] == ["Pushup"]
+    assert len(client.get("/api/exercises").json()) == 1
+    assert client.get("/api/exercises/resolve", params={"name": "pushups"}).json()["id"] == ids["Push-up"]
+    assert client.get("/api/exercises/resolve", params={"name": "nothing like it"}).json() is None
+    log(client, "2026-12-03", [{"exercise": "Pushup", "sets": [{"reps": 30}]}])       # alias, no new exercise
+    p = client.get(f"/api/exercises/{ids['Push-up']}/progress").json()
+    assert len(p["sessions"]) == 3 and len(client.get("/api/exercises").json()) == 1
+    assert client.get("/api/exercises", params={"q": "pushup"}).json()[0]["id"] == ids["Push-up"]
+
+
+def test_overview_and_trend(client):
+    for day, reps in (("2026-11-01", 5), ("2026-11-08", 5), ("2026-11-15", 8), ("2026-11-22", 8)):
+        log(client, day, [{"exercise": "Pull-up", "sets": [{"reps": reps}]}])
+    log(client, "2026-11-23", [{"exercise": "Plank", "sets": [{"duration_s": 60}]}])
+    o = client.get("/api/exercises/overview").json()
+    assert [x["name"] for x in o] == ["Plank", "Pull-up"]
+    pu = o[1]
+    assert pu["trend"] == "up" and pu["best"] == 8 and pu["last"]["day"] == "2026-11-22" and pu["sessions"] == 4
+    assert o[0]["trend"] is None and o[0]["best"] == 60
+
+
+def test_rekey_merges_exercises_that_now_share_a_key(client):
+    from sqlalchemy import text
+    log(client, "2026-12-01", [{"exercise": "Pull-up", "sets": [{"reps": 5}]}])
+    with Session(engine) as s:
+        s.execute(text("UPDATE exercise SET key = 'pull-up'"))         # key as the old function wrote it
+        s.commit()
+        crud.rekey_exercises(s)
+    assert client.get("/api/exercises/resolve", params={"name": "pull up"}).json()["name"] == "Pull-up"

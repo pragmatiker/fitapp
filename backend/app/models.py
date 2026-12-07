@@ -241,12 +241,31 @@ class Exercise(SQLModel, table=True):
     name: str
     kind: ExerciseKind = ExerciseKind.weight_reps
     created_at: datetime = Field(default_factory=utcnow)
+    aliases: list["ExerciseAlias"] = Relationship(sa_relationship_kwargs={"cascade": "all, delete-orphan"})
+
+
+class ExerciseAlias(SQLModel, table=True):
+    """Another name that leads to an exercise (set when two exercises are merged)."""
+    __tablename__ = "exercise_alias"
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    name: str
+    exercise_id: int = Field(foreign_key="exercise.id", ondelete="CASCADE", index=True)
+
+
+class ExerciseAliasRead(SQLModel):
+    name: str
 
 
 class ExerciseRead(SQLModel):
     id: int
     name: str
     kind: ExerciseKind
+    aliases: list[ExerciseAliasRead] = []
+
+
+class ExerciseMerge(SQLModel):
+    into_id: int
 
 
 class ExerciseUpdate(SQLModel):
