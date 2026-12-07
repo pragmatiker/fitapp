@@ -14,7 +14,7 @@ except ImportError:
     pass
 
 from .db import init_db
-from .routers import dashboard, food_log, foods, meal_templates, settings, workouts
+from .routers import dashboard, exercises, food_log, foods, meal_templates, settings, workouts
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 FRONTEND = Path(os.getenv("FITAPP_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
@@ -27,7 +27,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="FitApp", lifespan=lifespan)
-for r in (dashboard.router, foods.router, food_log.router, meal_templates.router, workouts.router, settings.router):
+for r in (dashboard.router, foods.router, food_log.router, meal_templates.router, workouts.router, exercises.router, settings.router):
     app.include_router(r, prefix="/api")
 
 class AppShell(StaticFiles):

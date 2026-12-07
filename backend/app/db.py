@@ -45,6 +45,9 @@ def init_db(bind=None) -> None:
     bind = bind or engine
     SQLModel.metadata.create_all(bind)
     _add_missing_columns(bind)
+    from . import crud
+    with Session(bind) as session:
+        crud.migrate_legacy_workout_sets(session)
 
 
 # Columns added after the first release: (table, column, SQL type and default).
@@ -53,6 +56,7 @@ ADDED_COLUMNS = [
     ("workout", "recorded_on_watch", "BOOLEAN NOT NULL DEFAULT 0"),
     ("settings", "target_weight_kg", "FLOAT"),
     ("garmin_daily", "activities", "JSON"),
+    ("workout_exercise", "exercise_id", "INTEGER REFERENCES exercise(id)"),
 ]
 
 

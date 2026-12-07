@@ -69,6 +69,8 @@ def test_workout_estimate_and_cascade(session):
     assert w.kcal == 640 and not w.kcal_is_manual
     read = WorkoutRead.model_validate(w)
     assert [x.exercise for x in read.exercises] == ["Pull-up", "Plank"]
+    assert [(st.reps, st.duration_s) for st in read.exercises[0].sets] == [(8, None)] * 5   # legacy shape expands to sets
+    assert [st.duration_s for st in read.exercises[1].sets] == [60]
 
     m = crud.create_workout(session, WorkoutCreate(day=date(2026, 12, 6), title="WOD", duration_min=20, kcal=300))
     assert m.kcal == 300 and m.kcal_is_manual

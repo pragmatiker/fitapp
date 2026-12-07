@@ -10,7 +10,9 @@ MealTemplate    A named group of foods ("Standard-Frühstück") that is logged i
 MealTemplateItem  The foods of a template, with amounts and macros copied from the log entries
                 it was made from. Logging a template creates ordinary FoodLog rows.
 Workout         A strength / calisthenics / CrossFit session, with estimated or manual kcal.
-WorkoutExercise The exercises of a workout (sets, reps, added weight, hold time).
+WorkoutExercise The exercises of a workout, linked to an Exercise.
+WorkoutSet      One set of a WorkoutExercise: reps, added weight (negative = assisted) or hold time.
+Exercise        The exercise library: one row per exercise, with what counts as progress (kind).
 GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight).
 
 Settings        One row with the daily targets (kcal and macro split in percent) and the target weight.
@@ -24,6 +26,7 @@ from enum import Enum
 from typing import Optional
 
 from sqlalchemy import JSON, Column
+from pydantic import model_validator
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -224,26 +227,95 @@ class MealTemplateRead(SQLModel):
 
 
 # --------------------------------------------------------------------------- workouts
+class ExerciseKind(str, Enum):
+    """What counts as progress for an exercise."""
+    weight_reps = "weight_reps"   # barbell / weighted: estimated 1RM, rep maxima, tonnage
+    max_reps = "max_reps"         # bodyweight: best reps per added weight or assistance
+    time = "time"                 # holds: longest time
+
+
+class Exercise(SQLModel, table=True):
+    """One exercise, found again under spelling variants ("Back Squats" = "back squat") through `key`."""
+    id: int | None = Field(default=None, primary_key=True)
+    key: str = Field(index=True, unique=True)
+    name: str
+    kind: ExerciseKind = ExerciseKind.weight_reps
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ExerciseRead(SQLModel):
+    id: int
+    name: str
+    kind: ExerciseKind
+
+
+class ExerciseUpdate(SQLModel):
+    name: str | None = None
+    kind: ExerciseKind | None = None
+
+
+class WorkoutSetBase(SQLModel):
+    reps: int | None = Field(default=None, ge=0)
+    weight_kg: float | None = None            # added weight; negative = assistance; None/0 = bodyweight only
+    duration_s: int | None = Field(default=None, ge=0)   # holds
+
+
+class WorkoutSet(WorkoutSetBase, table=True):
+    __tablename__ = "workout_set"
+    id: int | None = Field(default=None, primary_key=True)
+    workout_exercise_id: int = Field(foreign_key="workout_exercise.id", ondelete="CASCADE", index=True)
+    position: int = 0
+    workout_exercise: Optional["WorkoutExercise"] = Relationship(back_populates="sets")
+
+
+class WorkoutSetRead(WorkoutSetBase):
+    id: int
+    position: int
+
+
 class WorkoutExerciseBase(SQLModel):
     exercise: str
-    sets: int | None = Field(default=None, ge=0)
-    reps: int | None = Field(default=None, ge=0)
-    added_weight_kg: float | None = None   # 0/None = bodyweight only; negative = assisted
-    duration_s: int | None = Field(default=None, ge=0)  # holds, planks, AMRAP
+    kind: ExerciseKind | None = None   # only used when the exercise is new; otherwise the stored kind stays
     note: str | None = None
+    sets: list[WorkoutSetBase] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_shape(cls, data):
+        """Old clients send `sets` as a count with one reps / added_weight_kg / duration_s for all of them."""
+        if isinstance(data, dict) and not isinstance(data.get("sets"), list):
+            count = data.get("sets")
+            one = {"reps": data.get("reps"), "weight_kg": data.get("added_weight_kg"),
+                   "duration_s": data.get("duration_s")}
+            if any(v is not None for v in one.values()):
+                data = {**data, "sets": [one] * (count if isinstance(count, int) and count > 0 else 1)}
+            else:
+                data = {**data, "sets": []}
+        return data
 
 
-class WorkoutExercise(WorkoutExerciseBase, table=True):
+class WorkoutExercise(SQLModel, table=True):
     __tablename__ = "workout_exercise"
     id: int | None = Field(default=None, primary_key=True)
     workout_id: int = Field(foreign_key="workout.id", ondelete="CASCADE", index=True)
     position: int = 0
+    exercise: str
+    exercise_id: int | None = Field(default=None, foreign_key="exercise.id", index=True)
+    note: str | None = None
     workout: Optional["Workout"] = Relationship(back_populates="exercises")
+    sets: list["WorkoutSet"] = Relationship(
+        back_populates="workout_exercise",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan", "order_by": "WorkoutSet.position"},
+    )
 
 
-class WorkoutExerciseRead(WorkoutExerciseBase):
+class WorkoutExerciseRead(SQLModel):
     id: int
     position: int
+    exercise: str
+    exercise_id: int | None = None
+    note: str | None = None
+    sets: list[WorkoutSetRead] = []
 
 
 class WorkoutBase(SQLModel):
