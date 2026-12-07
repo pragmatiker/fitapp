@@ -12,6 +12,13 @@ from ..models import FoodLogRead, WorkoutRead
 router = APIRouter(tags=["dashboard"])
 
 
+@router.get("/health")
+def health(session: Session = Depends(get_session)):
+    """Liveness check for deploy scripts: 200 when the app runs and the database answers."""
+    crud.ping(session)
+    return {"status": "ok"}
+
+
 def _fetcher():
     return garmin.fetch_days if garmin.get_api() else None
 
