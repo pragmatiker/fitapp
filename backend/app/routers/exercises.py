@@ -11,9 +11,9 @@ router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 
 @router.get("", response_model=list[ExerciseRead])
-def search(q: str = "", session: Session = Depends(get_session)):
+def search(q: str = "", limit: int = Query(default=500, ge=1, le=1000), session: Session = Depends(get_session)):
     """Autocomplete for the exercise field: names containing q, spelling variants folded together."""
-    return crud.search_exercises(session, q)
+    return crud.search_exercises(session, q, limit)
 
 
 @router.get("/{exercise_id}/progress")

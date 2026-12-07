@@ -78,9 +78,23 @@ nav button span { display:block; font-size:.7rem; } nav button.active { opacity:
 #toast { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#243041; padding:10px 16px;
   border-radius:10px; z-index:10; display:flex; align-items:center; width:max-content; max-width:calc(100vw - 24px); }
 .pos { color:var(--red); } .neg { color:var(--acc); }
-.exrow { display:grid; grid-template-columns:2fr 1fr 1fr 1fr auto; gap:6px; margin-bottom:6px; }
-.exrow input { padding:8px; }
-.exrow .del { background:none; color:var(--muted); padding:0 4px; }
+/* workout form: one frame per exercise, one row per set */
+.exbox { border:1.5px solid #334155; border-radius:14px; padding:10px; margin-bottom:12px; }
+.exhead { display:flex; gap:6px; align-items:center; }
+.exhead .exname { flex:1; min-width:0; font-weight:600; }
+.exhead .chip, .exhead .kindsel { flex:none; width:auto; font-size:.72rem; color:var(--muted); border:1px solid var(--line); border-radius:20px; padding:2px 9px; background:none; }
+.exhead .kindsel { padding:4px 6px; font-size:.8rem; }
+.exhead .del { background:none; color:var(--muted); padding:0 2px; }
+.exlast { display:flex; justify-content:space-between; align-items:center; gap:8px; margin:6px 0 8px; font-size:.82rem; color:var(--muted); }
+.exlast span { text-decoration:none; } .exlast .takeover { padding:5px 10px; font-size:.8rem; flex:none; }
+.sethead, .setrow { display:grid; grid-template-columns:22px 1fr 1fr 40px 22px; gap:6px; align-items:center; }
+.sethead.time, .exsets.time .setrow { grid-template-columns:22px 1fr 40px 22px; }
+.sethead { color:var(--muted); font-size:.72rem; text-align:center; margin-bottom:2px; }
+.setrow { margin-bottom:6px; } .setrow .n { color:var(--muted); text-align:center; font-size:.85rem; }
+.setrow input { text-align:center; } .setrow input::placeholder { color:#4b5563; }
+.setrow .ok { color:var(--acc); } .setrow .ok .icon { width:20px; height:20px; }
+.setrow .pr { background:var(--acc); color:#04140a; font-size:.68rem; font-weight:700; border-radius:6px; padding:2px 5px; text-align:center; }
+.exbtns { display:flex; gap:8px; flex-wrap:wrap; margin-top:6px; } .exsum { margin:8px 0 0; }
 label.check { display:flex; align-items:center; gap:8px; color:var(--fg); }
 label.check input { width:auto; margin:0; }
 .keyform { margin-top:12px; } .keyform label { color:var(--fg); font-size:.95rem; }
