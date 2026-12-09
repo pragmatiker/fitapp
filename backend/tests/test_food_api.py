@@ -102,6 +102,21 @@ def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch)
     grams = lambda amount, each: item("x", amount, 25, 1, 4, 0, "g", each).grams
     assert [grams(300, 1), grams(1, 300), grams(300, 300), grams(0.5, 1), grams(1, 1)] == [300, 300, 300, 0.5, 1]
 
+    # "10g Olivenöl" came back as 92 g (ml with a wrong density): a single stated weight wins over the model's fields
+    oil = lambda unit, amount, each: lambda text: nutrition.MealBreakdown(name="Öl", note="", items=[
+        item("Olivenöl", amount, 884, 0, 0, 100, unit, each)])
+    for unit, amount, each in [("ml", 10, 9.2), ("ml", 100, 0.92), ("piece", 10, 9.2), ("g", 10, 9.2), ("portion", 1, 92)]:
+        monkeypatch.setattr(nutrition, "_ask_breakdown", oil(unit, amount, each)); nutrition._meal_cache.clear()
+        r = client.post("/api/food-log/estimate", json={"text": "10g Olivenöl"}).json()
+        assert r["grams"] == 10 and r["kcal"] == 88, (unit, r)
+    # no weight in grams in the text: the model's fields are used, with the ml density sanity-checked (9.2 -> water)
+    monkeypatch.setattr(nutrition, "_ask_breakdown", oil("ml", 10, 9.2)); nutrition._meal_cache.clear()
+    assert client.post("/api/food-log/estimate", json={"text": "10 ml Öl"}).json()["grams"] == 10
+    # several weights cannot be matched to the items, so the model's grams stand
+    monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: nutrition.MealBreakdown(name="x", note="", items=[
+        item("Öl", 10, 884, 0, 0, 100), item("Brot", 50, 250, 8, 49, 3)])); nutrition._meal_cache.clear()
+    assert client.post("/api/food-log/estimate", json={"text": "10g Öl, 50g Brot"}).json()["grams"] == 60
+
     monkeypatch.setattr(nutrition, "_ask_breakdown", lambda text: 1 / 0)
     assert client.post("/api/food-log/estimate", json={"text": "etwas anderes"}).status_code == 502
 

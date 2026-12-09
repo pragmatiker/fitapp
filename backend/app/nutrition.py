@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import logging
 import os
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -46,6 +47,8 @@ class MealItem(BaseModel):
 
     @property
     def grams(self) -> float:
+        if self.unit == "ml":   # grams_per_unit is a density here; anything outside food range is a slip, treat as water
+            return self.amount * (self.grams_per_unit if 0.5 <= self.grams_per_unit <= 1.5 else 1)
         if self.unit != "g":
             return self.amount * self.grams_per_unit
         # A stated weight is used as written. The model sometimes puts it into grams_per_unit with amount 1
@@ -142,6 +145,21 @@ def _ask_breakdown(text: str) -> MealBreakdown:
     return r.choices[0].message.parsed
 
 
+_STATED_G = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)?)\s*(?:g|gr|gramm?)\b", re.I)
+
+
+def _with_stated_weight(text: str, b: MealBreakdown) -> MealBreakdown:
+    """One ingredient and one weight in grams in the text ("10g Olivenöl"): the weight is the user's, not the model's.
+
+    The model got "10g Olivenöl" wrong as 92 g (unit/density fields mixed up), and the prompt rules alone do not
+    prevent that. With several ingredients the weights cannot be matched safely, so those are left to the model.
+    """
+    stated = _STATED_G.findall(text)
+    if len(b.items) == 1 and len(stated) == 1:
+        b.items[0].amount, b.items[0].unit, b.items[0].grams_per_unit = float(stated[0].replace(",", ".")), "g", 1
+    return b
+
+
 _meal_cache: dict[str, MealEstimate] = {}
 
 
@@ -151,7 +169,9 @@ def estimate_meal(text: str) -> MealEstimate | None:
     if key in _meal_cache:
         return _meal_cache[key]
     try:
-        est = totals(_ask_breakdown(text))
+        breakdown = _ask_breakdown(text)
+        log.info("meal breakdown for %r: %s", text, [(i.name, i.amount, i.unit, i.grams_per_unit) for i in breakdown.items])
+        est = totals(_with_stated_weight(text, breakdown))
     except Exception as e:
         log.warning("meal estimate failed: %s", e)
         return None
