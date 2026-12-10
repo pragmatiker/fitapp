@@ -134,7 +134,7 @@ label.check input { width:auto; margin:0; }
 .exchart { display:block; width:100%; height:auto; } .exchart text { fill:var(--muted); font-size:10px; } .exchart text.val { fill:var(--fg); }
 .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; } .tile { background:#0f141d; border-radius:10px; padding:8px 4px; text-align:center; }
 .tile b { display:block; font-size:1.1rem; } .tile small { font-size:.68rem; }
-.bars { display:flex; align-items:flex-end; height:90px; gap:6px; } .bars div { flex:1; text-align:center; } .bars i { display:block; background:var(--acc); border-radius:4px 4px 0 0; }
+.bars { display:flex; align-items:flex-end; height:120px; gap:6px; } .bars div { flex:1; max-width:90px; text-align:center; } .bars b { display:block; font-size:.8rem; margin-bottom:2px; } .bars i { display:block; background:var(--acc); border-radius:4px 4px 0 0; }
 .exhist { list-style:none; margin:0; padding:0; } .exhist li { display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-top:1px solid var(--line); font-size:.88rem; }
 .exhist li small { text-align:right; flex:none; }
 .exedit label { color:var(--fg); } .exedit .row { margin-top:4px; }

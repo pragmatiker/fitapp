@@ -834,7 +834,7 @@ async function openExercise(id) {
       ${kind === "max_reps" ? "<small>Tippe einen Wert, um nur diese Variante zu sehen.</small>" : ""}
       ${kind === "weight_reps" ? "<small>RM = schwerster Satz mit mindestens so vielen Wiederholungen, nicht geschätzt.</small>" : ""}</div>
     ${kind !== "time" && months.length ? `<div class="card"><h2>${kind === "weight_reps" ? "Tonnage" : "Wiederholungen"} pro Monat</h2><div class="bars">${months.map(m =>
-      `<div><i style="height:${Math.max(3, metric(m) / mx * 70)}px"></i><small>${new Date(m.month + "-01T00:00").toLocaleDateString("de-DE", { month: "short" })}</small></div>`).join("")}</div>
+      `<div><b>${fmt(Math.round(metric(m)))}${kind === "weight_reps" ? " kg" : ""}</b><i style="height:${Math.max(3, metric(m) / mx * 70)}px"></i><small>${new Date(m.month + "-01T00:00").toLocaleDateString("de-DE", { month: "short" })}</small></div>`).join("")}</div>
       <small>${kind === "weight_reps" ? "Summe aus Wiederholungen × kg" : "Summe aller Sätze"}</small></div>` : ""}
     <div class="card"><h2>Letzte Einträge</h2><ul class="exhist">${[...ss].reverse().slice(0, 10).map(s =>
       `<li data-w="${s.workout_id}"><span>${esc(setsText(kind, s.sets))}</span><small>${dayText(s.day)}${s.title ? " · " + esc(s.title) : ""}</small></li>`).join("") || '<li class="muted">Keine Einträge.</li>'}</ul></div>`;
