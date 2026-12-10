@@ -935,7 +935,7 @@ async function loadTrends() {
 }
 
 // ---------- body data on Verlauf: measurements and Garmin body composition ----------
-const SITES = [["chest_cm", "Brust"], ["waist_cm", "Taille"], ["hip_cm", "Hüfte"], ["butt_cm", "Po"], ["thigh_cm", "Oberschenkel"]];
+const SITES = [["chest_cm", "Brust"], ["waist_cm", "Taille"], ["hip_cm", "Hüfte"], ["thigh_cm", "Oberschenkel"]];
 const chg = (c, unit) => c == null ? "" : `${c > 0 ? "+" : c < 0 ? "−" : "±"}${kg1(Math.abs(c))}${unit}`;
 const shortDay = d => new Date(d + "T12:00").toLocaleDateString("de-DE", { day: "numeric", month: "short" });
 function openSheet(html) {
@@ -986,14 +986,14 @@ function drawComposition(c) {
 // y is the height of the tape in the 240 x 400 drawing; side is where its box sits (the tape end points there).
 const TAPES = {
   chest_cm: { y: 108, x1: 77, x2: 163, side: "l" }, waist_cm: { y: 152, x1: 84, x2: 156, side: "r" },
-  hip_cm: { y: 190, x1: 79, x2: 161, side: "l" }, butt_cm: { y: 218, x1: 79, x2: 161, side: "r" },
+  hip_cm: { y: 218, x1: 79, x2: 161, side: "r" },
   thigh_cm: { y: 270, x1: 81, x2: 116, side: "l" } };
 const HALF = "M120 56 L110 58 L102 62 C88 66 76 70 74 84 L76 110 C80 130 85 150 85 170 C85 190 78 205 78 226 C78 250 82 280 84 310 C84 330 82 350 86 376 L84 390 L102 392 L104 376 C106 350 108 320 110 300 C112 270 114 240 116 226 L120 222 Z";
 const ARM = "M74 78 C62 82 56 100 54 130 L48 178 L42 198 C42 206 52 208 56 202 L62 194 L68 160 C72 140 77 120 77 104 Z";
 const torsoSvg = () => `<svg viewBox="0 0 240 400" aria-hidden="true">
   <g class="fig"><ellipse cx="120" cy="28" rx="16" ry="20"/><path d="M112 44h16v16h-16z"/>
     <path d="${HALF}"/><path d="${HALF}" transform="matrix(-1 0 0 1 240 0)"/><path d="${ARM}"/><path d="${ARM}" transform="matrix(-1 0 0 1 240 0)"/></g>
-  <g class="fig2"><path d="M108 120q12 6 24 0M120 132v22M114 214q6 8 12 0"/></g>
+  <g class="fig2"><path d="M108 120q12 6 24 0M120 132v22"/></g>
   ${Object.values(TAPES).map(t => { const m = (t.x1 + t.x2) / 2, d = `M${t.x1} ${t.y} Q${m} ${t.y + 9} ${t.x2} ${t.y}`;
     const out = t.side === "l" ? `M${t.x1} ${t.y} H-40` : `M${t.x2} ${t.y} H280`;
     return `<path class="ln" d="${out}"/><path class="tape" d="${d}"/><path class="tick" d="${d}"/>`; }).join("")}</svg>`;

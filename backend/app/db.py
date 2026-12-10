@@ -45,6 +45,7 @@ def init_db(bind=None) -> None:
     bind = bind or engine
     SQLModel.metadata.create_all(bind)
     _add_missing_columns(bind)
+    _merge_butt_into_hip(bind)
     from . import crud
     with Session(bind) as session:
         crud.migrate_legacy_workout_sets(session)
@@ -71,6 +72,17 @@ def _add_missing_columns(bind) -> None:
             existing = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
             if column not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def _merge_butt_into_hip(bind) -> None:
+    """Hips and butt became one measurement (hips at the widest point). Keep old butt values where there is no hip value.
+
+    The butt_cm column stays in old databases (SQLite cannot drop it cheaply) but is no longer used.
+    """
+    with bind.begin() as conn:
+        if "butt_cm" in {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(body_measurement)")}:
+            conn.exec_driver_sql("UPDATE body_measurement SET hip_cm = butt_cm WHERE hip_cm IS NULL AND butt_cm IS NOT NULL")
+            conn.exec_driver_sql("UPDATE body_measurement SET butt_cm = NULL")
 
 
 def get_session() -> Iterator[Session]:

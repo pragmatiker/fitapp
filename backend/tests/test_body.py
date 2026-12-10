@@ -35,7 +35,7 @@ def test_save_upsert_and_summary(client):
     assert (rows[0]["waist_cm"], rows[0]["hip_cm"], rows[0]["chest_cm"]) == (84, 98, 101.5)
     s = client.get("/api/measurements/summary").json()["sites"]
     assert s["waist_cm"]["value"] == 84 and s["waist_cm"]["change"] == -2.5
-    assert s["chest_cm"]["change"] == 0.5 and s["hip_cm"]["change"] is None and s["butt_cm"] is None
+    assert s["chest_cm"]["change"] == 0.5 and s["hip_cm"]["change"] is None
     assert s["thigh_cm"]["value"] == 57.5 and s["thigh_cm"]["change"] == -0.5
 
 
@@ -60,3 +60,13 @@ def test_body_composition_empty_without_scale_and_filled_from_cache(client):
         s.commit()
     r = client.get("/api/body-composition?days=28").json()
     assert len(r) == 1 and r[0]["body_fat_pct"] == 17.8 and r[0]["body_water_pct"] is None
+
+
+def test_old_butt_values_move_to_hip(client):
+    with engine.begin() as c:
+        c.exec_driver_sql("ALTER TABLE body_measurement ADD COLUMN butt_cm FLOAT")
+        c.exec_driver_sql("INSERT INTO body_measurement (day, butt_cm) VALUES ('2026-12-01', 99)")
+        c.exec_driver_sql("INSERT INTO body_measurement (day, hip_cm, butt_cm) VALUES ('2026-12-02', 98, 100)")
+    init_db()
+    rows = {r["day"]: r["hip_cm"] for r in client.get("/api/measurements").json()}
+    assert rows == {"2026-12-01": 99, "2026-12-02": 98}
