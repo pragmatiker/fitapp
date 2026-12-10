@@ -183,3 +183,7 @@ button.tile.active { border-color:#22c55e; background:#14301f; }
 .mhist button { background:none; color:var(--muted); padding:6px; } .mhist .icon { width:20px; height:20px; }
 .mday { display:flex; justify-content:center; align-items:center; gap:10px; margin:4px 0 8px; } .mday input { width:auto; text-align:center; }
 .mday button { padding:8px 12px; } .mday button:disabled { opacity:.3; } .mday .icon { display:block; }
+/* A button in a row sits next to its input; the full-width .primary above is for stand-alone buttons */
+.row > .primary { width:auto; margin-top:0; flex:none; }
+#ffLog { flex:1; }
+#ffGrams { flex:none; width:7em; }

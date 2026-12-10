@@ -455,6 +455,7 @@ function showFood(food) {
   $("#ffGrams").value = food.serving_g || 100;
   $("#foodFound").hidden = false;
 }
+$("#ffGrams").onfocus = e => e.target.select();   // the field holds the serving size: typing replaces it instead of continuing it ("40" -> 4042)
 $("#ffLog").onclick = async () => {
   const grams = +$("#ffGrams").value;
   if (!(grams > 0)) { toast("Bitte die Menge in Gramm eintragen"); return; }
