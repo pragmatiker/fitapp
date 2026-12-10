@@ -140,12 +140,36 @@ def parse_weights(resp: Any, days: list[str]) -> dict[str, float | None]:
     return out
 
 
+def parse_composition(resp: Any) -> dict[str, dict]:
+    """Body composition per day from a weight range answer, only for days whose weigh-in carried it.
+
+    A scale without body analysis (or a manual weight) has no bodyFat / muscleMass / bodyWater,
+    so such days are left out. Values are not carried forward: a body fat of last week is not today's.
+    Muscle mass comes like the weight (grams or kilograms); body fat and water are percent.
+    """
+    out: dict[str, dict] = {}
+    if not isinstance(resp, dict):
+        return out
+    for item in resp.get("dailyWeightSummaries") or []:
+        if not isinstance(item, dict):
+            continue
+        latest = item.get("latestWeight") or {}
+        day = item.get("summaryDate") or latest.get("calendarDate")
+        fat, muscle, water = (latest.get(k) for k in ("bodyFat", "muscleMass", "bodyWater"))
+        vals = {"body_fat_pct": round(fat, 1) if fat else None,
+                "muscle_mass_kg": _kg(muscle) if muscle else None,
+                "body_water_pct": round(water, 1) if water else None}
+        if day and any(v is not None for v in vals.values()):
+            out[str(day)[:10]] = vals
+    return out
+
+
 def fetch_days(start: str, end: str) -> tuple[bool, dict[str, dict]]:
     """Garmin values for every day from start to end (inclusive), in three requests in total.
 
     One request each for the daily summaries, the weights and the activities of the whole
     range. Returns (ok, {day: values}); ok is False when the daily summary request failed.
-    values has steps, kcal_total, kcal_active, kcal_bmr, and weight_kg / activities only when
+    values has steps, kcal_total, kcal_active, kcal_bmr, and weight_kg / body composition / activities only when
     their request worked, so a failed one does not wipe what is already stored.
     """
     api = get_api()
@@ -165,6 +189,9 @@ def fetch_days(start: str, end: str) -> tuple[bool, dict[str, dict]]:
     if ok and isinstance(resp, dict):
         for d, kg in parse_weights(resp, days).items():
             out[d]["weight_kg"] = kg
+        comp = parse_composition(resp)
+        for d in days:  # None on days without a body analysis, so a stale value does not stay
+            out[d].update(comp.get(d) or {"body_fat_pct": None, "muscle_mass_kg": None, "body_water_pct": None})
     else:
         log.info("weight range not available: %s", resp if not ok else type(resp).__name__)
 

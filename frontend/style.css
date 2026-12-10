@@ -150,3 +150,30 @@ label.check input { width:auto; margin:0; }
 #wView .exhead { margin-bottom:6px; }
 button.tile { border:1px solid transparent; color:inherit; font:inherit; cursor:pointer; }
 button.tile.active { border-color:#22c55e; background:#14301f; }
+
+/* body data on Verlauf: Garmin composition tiles, measurement rows, bottom sheet with the torso */
+.card h2 .src { display:inline; float:right; margin-top:3px; }
+.tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
+.tiles div { background:#0f141d; border-radius:10px; padding:10px 4px; text-align:center; }
+.tiles b { font-size:1.1rem; display:block; } .tiles small { margin-top:2px; } .tiles .chg { font-size:.75rem; }
+.chg { color:var(--acc); }
+.card h2 .plus { float:right; display:inline; padding:0; margin:0; font-size:.85rem; text-decoration:none; color:var(--acc); }
+.mrow { display:flex; justify-content:space-between; align-items:baseline; width:100%; background:none; border:none; border-top:1px solid var(--line);
+  border-radius:0; padding:12px 2px; text-align:left; color:var(--fg); }
+.mrow:first-child { border-top:none; } .mrow b { font-weight:600; } .mrow .chg { margin-left:8px; font-size:.9rem; }
+.sheet { position:fixed; inset:0; z-index:20; display:flex; align-items:flex-end; }
+.sheetbg { position:absolute; inset:0; background:rgba(0,0,0,.55); }
+.sheetbody { position:relative; width:100%; max-width:640px; margin:0 auto; max-height:92vh; overflow-y:auto; background:var(--bg);
+  border-radius:20px 20px 0 0; padding:8px 16px calc(16px + env(safe-area-inset-bottom)); }
+.grab { width:44px; height:4px; border-radius:2px; background:#334155; margin:4px auto 12px; }
+.sheetbody h2 { margin:4px 0 2px; font-size:1.15rem; }
+.primary { width:100%; background:var(--acc); color:#04140a; font-weight:600; margin-top:12px; }
+.torso { position:relative; height:350px; margin:8px 0 0; }
+.torso svg { overflow:visible; position:absolute; left:50%; top:0; height:100%; width:auto; transform:translateX(-50%); stroke:#475569; fill:none; stroke-width:1.5; }
+.torso svg .ln { stroke:#334155; stroke-width:1; }
+.tbox { position:absolute; width:96px; background:var(--card); border:1.5px solid #334155; border-radius:8px; padding:4px 8px; margin:0; }
+.tbox:focus-within, .tbox.has { border-color:var(--acc); }
+.tbox small { font-size:.75rem; } .tbox input { outline:none; border:none; background:none; padding:0; font-size:1.05rem; font-weight:600; width:100%; }
+.tbox.l { left:0; } .tbox.r { right:0; }
+.mhist { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--line); padding:6px 2px; }
+.mhist button { background:none; color:var(--muted); padding:6px; } .mhist .icon { width:20px; height:20px; }

@@ -57,6 +57,9 @@ ADDED_COLUMNS = [
     ("workout", "recorded_on_watch", "BOOLEAN NOT NULL DEFAULT 0"),
     ("settings", "target_weight_kg", "FLOAT"),
     ("garmin_daily", "activities", "JSON"),
+    ("garmin_daily", "body_fat_pct", "FLOAT"),
+    ("garmin_daily", "muscle_mass_kg", "FLOAT"),
+    ("garmin_daily", "body_water_pct", "FLOAT"),
     ("workout_exercise", "exercise_id", "INTEGER REFERENCES exercise(id)"),
 ]
 
