@@ -169,32 +169,13 @@
         <h2 id="formTitle">Training eintragen</h2>
         <label id="dayField" hidden>Datum <input name="day" type="date"></label>
         <label>Titel <input name="title" placeholder="z. B. Pull Day, Murph, Skills"></label>
-        <div class="grid4">
-          <label>Art
-            <select name="workout_type">
-              <option value="calisthenics">Calisthenics</option>
-              <option value="crossfit">CrossFit / WOD</option>
-              <option value="weights">Gewichte</option>
-              <option value="mobility">Mobility / Yoga</option>
-            </select>
-          </label>
-          <label>Intensität
-            <select name="intensity">
-              <option value="light">locker</option>
-              <option value="moderate" selected>mittel</option>
-              <option value="vigorous">hart</option>
-            </select>
-          </label>
-        </div>
         <h3>Übungen</h3>
         <div id="exercises"></div>
         <datalist id="exList"></datalist>
         <button type="button" id="addExercise">+ Übung</button>
-        <p class="muted">Die kcal sind nur eine grobe Schätzung und zählen nicht in den Verbrauch. Dort zählt allein die Uhr.</p>
         <label>Notizen <textarea name="note" rows="2"></textarea></label>
         <div class="row"><button class="primary">Speichern</button><button type="button" id="cancelEdit" hidden>Abbrechen</button></div>
         <p class="muted" id="workoutResult"></p>
-        <p class="muted" id="profileLine"></p>
       </form>
     </section>
 

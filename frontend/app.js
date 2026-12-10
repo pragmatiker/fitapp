@@ -361,7 +361,7 @@ async function refresh(askGarmin = false) {
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
   drawFood(s.food);
   fillList("#workoutList", s.workouts, w => {
-    const el = li(`<span>${esc(w.title)}<small>${INTENSITY[w.intensity]}${w.exercises.length ? " · " + esc(w.exercises.map(x => x.exercise).join(", ")) : ""}</small></span><span class="chev">${icon("next")}</span>`,
+    const el = li(`<span>${esc(w.title)}<small>${esc(w.exercises.map(x => x.exercise).join(", "))}</small></span><span class="chev">${icon("next")}</span>`,
       async () => { await api(`/workouts/${w.id}`, { method: "DELETE" }); refresh(); });
     el.classList.add("tap");
     el.onclick = e => { if (!e.target.closest(".del")) openWorkout(w.id, { to: "heute" }); };   // the X stays a plain delete
@@ -547,7 +547,6 @@ $("#mealLog").onclick = async () => {
 };
 
 // ---------- workouts ----------
-const INTENSITY = { light: "locker", moderate: "mittel", vigorous: "hart" };
 const KIND = { weight_reps: "Gewicht × Wdh.", max_reps: "Max. Wdh.", time: "Zeit" };
 const est1rm = (reps, kg) => !reps || !kg || kg <= 0 ? null : reps === 1 ? kg : kg * (1 + reps / 30);
 const num = v => v === "" || v == null ? null : +v;
@@ -688,7 +687,7 @@ function resetForm() {
 async function fillForm(w, mode) {
   resetForm();
   const f = $("#workoutForm").elements;
-  f.title.value = w.title; f.workout_type.value = w.workout_type; f.intensity.value = w.intensity;
+  f.title.value = w.title;
   f.note.value = w.note ?? "";
   if (mode === "edit") { editing = { id: w.id }; f.day.value = w.day; }
   $("#formTitle").textContent = editing ? "Training bearbeiten" : "Training eintragen";
@@ -701,8 +700,8 @@ $("#workoutForm").onsubmit = async e => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
   const exercises = [...document.querySelectorAll("#exercises .exbox")].map(b => b.getExercise()).filter(x => x.exercise);
-  const title = f.title || exercises.slice(0, 3).map(x => x.exercise).join(", ") || f.workout_type;
-  const body = { day: editing ? f.day : day, title, workout_type: f.workout_type, intensity: f.intensity,
+  const title = f.title || exercises.slice(0, 3).map(x => x.exercise).join(", ") || "Training";
+  const body = { day: editing ? f.day : day, title,
     note: f.note || null, exercises };
   try {
     const was = editing;
@@ -843,14 +842,6 @@ async function openExercise(id) {
 }
 
 // Age and weight from Garmin, shown under the form. The estimate uses the weight.
-async function loadProfile() {
-  let p;
-  try { p = await api("/profile"); } catch { return; }
-  const parts = [];
-  if (p.weight_kg) parts.push(`${p.weight_kg.toLocaleString("de-DE", { maximumFractionDigits: 1 })} kg`);
-  if (p.age != null) parts.push(`${p.age} Jahre`);
-  $("#profileLine").textContent = parts.length ? `Garmin-Profil: ${parts.join(" · ")}. Die kcal-Schätzung rechnet mit dem Gewicht.` : "";
-}
 
 // ---------- trends ----------
 // Target weight card: change expected from the logged balance next to what the weigh-ins show.
@@ -928,10 +919,8 @@ async function loadTrends() {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 drawMealPick();
 refresh();
-loadProfile();
 
 // ---------- single workout viewer ----------
-const WTYPE = { calisthenics: "Calisthenics", crossfit: "CrossFit / WOD", weights: "Gewichte", mobility: "Mobility / Yoga" };
 let wBack = { to: "heute" };
 function wsetRows(kind, sets) {
   const prBadge = s => s.pr ? '<span class="pr">PR</span>' : "<span></span>";
@@ -948,8 +937,7 @@ async function openWorkout(id, back) {
   const d = new Date(w.day + "T00:00");
   box.innerHTML = `<div class="exdhead"><button type="button" id="wBack" aria-label="Zurück">${icon("prev")}</button><h2>${esc(w.title)}</h2>
       <button type="button" id="wEdit" aria-label="Training bearbeiten">${icon("edit")}</button><button type="button" id="wDel" class="danger" aria-label="Training löschen">${icon("trash")}</button></div>
-    <div class="card"><div class="wmeta"><div><b>${d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</b>
-        <small>${WTYPE[w.workout_type]} · ${INTENSITY[w.intensity]}</small></div></div>
+    <div class="card"><div class="wmeta"><div><b>${d.toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</b></div></div>
       ${w.note ? `<p class="muted">Notiz: ${esc(w.note)}</p>` : ""}
       <div class="row" style="margin-top:12px"><button type="button" id="wAgain">Noch einmal eintragen</button></div></div>
     ${w.exercises.map(ex => {
