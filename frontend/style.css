@@ -181,4 +181,5 @@ button.tile.active { border-color:#22c55e; background:#14301f; }
 .tbox.l { left:0; } .tbox.r { right:0; }
 .mhist { display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--line); padding:6px 2px; }
 .mhist button { background:none; color:var(--muted); padding:6px; } .mhist .icon { width:20px; height:20px; }
-.mday { margin:4px 0 0; } .mday input { width:auto; display:block; }
+.mday { display:flex; justify-content:center; align-items:center; gap:10px; margin:4px 0 8px; } .mday input { width:auto; text-align:center; }
+.mday button { padding:8px 12px; } .mday button:disabled { opacity:.3; } .mday .icon { display:block; }
