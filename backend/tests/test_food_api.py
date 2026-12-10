@@ -128,6 +128,20 @@ def test_app_shell_must_be_revalidated(client):
     assert again.status_code == 304
 
 
+def test_amount_of_a_logged_entry_can_be_changed(client):
+    e = client.post("/api/food-log", json={"day": "2026-12-06", "name": "Brot", "grams": 42, "kcal": 100, "protein_g": 10,
+                                           "carbs_g": 6, "fat_g": 4, "meal": "dinner"}).json()
+    r = client.patch(f"/api/food-log/{e['id']}", json={"grams": 84}).json()
+    assert (r["grams"], r["kcal"], r["protein_g"], r["carbs_g"], r["fat_g"], r["meal"]) == (84, 200, 20, 12, 8, "dinner")
+    r = client.patch(f"/api/food-log/{e['id']}", json={"grams": 21, "meal": "snack"}).json()   # scales from the current values
+    assert (r["grams"], r["kcal"], r["meal"]) == (21, 50, "snack")
+    assert client.patch(f"/api/food-log/{e['id']}", json={"meal": None}).json()["grams"] == 21   # meal-only keeps the amount
+    assert client.patch(f"/api/food-log/{e['id']}", json={"grams": 0}).status_code == 422
+    assert client.patch(f"/api/food-log/{e['id']}", json={"grams": None}).status_code == 422
+    nog = client.post("/api/food-log", json={"day": "2026-12-06", "name": "Kuchen", "kcal": 300}).json()
+    assert client.patch(f"/api/food-log/{nog['id']}", json={"grams": 50}).status_code == 422   # nothing to scale from
+
+
 def test_meal_is_stored_and_can_be_changed(client):
     base = {"day": "2026-12-06", "name": "Honig", "kcal": 152}
     e = client.post("/api/food-log", json={**base, "meal": "breakfast"}).json()

@@ -187,3 +187,5 @@ button.tile.active { border-color:#22c55e; background:#14301f; }
 .row > .primary { width:auto; margin-top:0; flex:none; }
 #ffLog { flex:1; }
 #ffGrams { flex:none; width:7em; }
+#foodGroups .list li.editable { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
+#eaGrams { margin:6px 0 10px; }

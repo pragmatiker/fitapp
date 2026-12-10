@@ -46,7 +46,7 @@ def estimate(body: MealText):
 
 @router.patch("/{entry_id}", response_model=FoodLogRead)
 def update(entry_id: int, data: FoodLogUpdate, session: Session = Depends(get_session)):
-    """Move an entry to another meal."""
+    """Move an entry to another meal and/or change its amount (kcal and macros scale with it)."""
     with http_errors():
         return crud.update_food_log(session, entry_id, data)
 
