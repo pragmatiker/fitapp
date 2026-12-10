@@ -728,7 +728,7 @@ function topSet(kind, sets) {
   if (kind === "weight_reps") return `${s.reps} × ${kgText(s.weight_kg || 0)} kg`;
   return `${s.reps} Wdh.` + (s.weight_kg ? ` mit ${signed(s.weight_kg)} kg` : "");
 }
-let overview = [], exRange = ["90", "180", "365", "all"].includes(localStorage.getItem("exRange")) ? localStorage.getItem("exRange") : "365";
+let exVariant = {}, overview = [], exRange = ["90", "180", "365", "all"].includes(localStorage.getItem("exRange")) ? localStorage.getItem("exRange") : "365";
 
 function showTrainView(v) {
   document.querySelectorAll("#trainSeg button").forEach(b => b.classList.toggle("active", b.dataset.v === v));
@@ -790,19 +790,31 @@ async function openExercise(id) {
   let p;
   try { p = await api(`/exercises/${id}/progress` + (exRange === "all" ? "" : `?days=${exRange}`)); }
   catch (e) { box.textContent = "Fehler: " + e.message; return; }
-  const ex = p.exercise, rec = p.records, kind = ex.kind, ss = p.sessions;
+  const ex = p.exercise, rec = p.records, kind = ex.kind;
+  let ss = p.sessions, monthly = p.monthly, variant = null;
+  if (kind === "max_reps") {
+    // Bodyweight and weighted / assisted reps are different things: show one weight at a time, picked with the Bestwerte tiles.
+    const wOf = x => x.weight_kg || 0, weights = [...new Set(rec.reps_by_weight.map(x => x.weight_kg || 0))].sort((a, b) => b - a);
+    const lastSet = ss.length ? ss[ss.length - 1].sets.filter(x => x.reps).at(-1) : null;
+    variant = weights.includes(exVariant[id]) ? exVariant[id] : weights.includes(lastSet ? wOf(lastSet) : null) ? wOf(lastSet) : weights.at(-1) ?? 0;
+    ss = ss.map(s => { const sets = s.sets.filter(x => x.reps && wOf(x) === variant); return { ...s, sets, max_reps: Math.max(0, ...sets.map(x => x.reps)), reps: sets.reduce((a, x) => a + x.reps, 0) }; }).filter(s => s.sets.length);
+    const byMonth = {};
+    ss.forEach(s => { const m = s.day.slice(0, 7); byMonth[m] = (byMonth[m] || 0) + s.reps; });
+    monthly = Object.entries(byMonth).map(([month, reps]) => ({ month, reps }));
+  }
   const lib = exerciseLib.find(e => e.id === id) ?? { aliases: [] };
   const sessionPts = ss.map(s => ({ day: s.day, ...(kind === "weight_reps"
     ? { pts: s.sets.map(x => x.est_1rm).filter(v => v != null), best: s.best_1rm }
     : kind === "max_reps" ? { pts: s.sets.map(x => x.reps).filter(Boolean), best: s.max_reps }
     : { pts: s.sets.map(x => x.duration_s).filter(Boolean), best: s.longest_s }) })).filter(s => s.pts.length && s.best);
   const title = kind === "weight_reps" ? "Geschätztes 1RM" : kind === "max_reps" ? "Beste Wiederholungen" : "Haltezeit";
+  const wLabel = w => w ? `${signed(w)} kg` : "Körpergewicht";
   const unit = kind === "weight_reps" ? "kg" : kind === "max_reps" ? "Wdh." : "s";
   let tiles;
   if (kind === "weight_reps") tiles = [["1RM (gesch.)", rec.est_1rm], ["3 RM", rec.rep_max["3"]], ["5 RM", rec.rep_max["5"]], ["10 RM", rec.rep_max["10"]]].map(([l, v]) => [l, v == null ? "–" : kgText(v)]);
-  else if (kind === "max_reps") tiles = [...rec.reps_by_weight].reverse().slice(0, 4).map(x => [x.weight_kg ? `${signed(x.weight_kg)} kg` : "Körpergewicht", x.reps]);
+  else if (kind === "max_reps") tiles = [...rec.reps_by_weight].reverse().map(x => [wLabel(x.weight_kg), x.reps, x.weight_kg || 0]);
   else tiles = [["Längste", rec.longest_s == null ? "–" : rec.longest_s + " s"]];
-  const months = p.monthly.slice(-6), metric = m => kind === "weight_reps" ? m.tonnage : m.reps, mx = Math.max(1, ...months.map(metric));
+  const months = monthly.slice(-6), metric = m => kind === "weight_reps" ? m.tonnage : m.reps, mx = Math.max(1, ...months.map(metric));
   box.innerHTML = `<div class="exdhead"><button type="button" id="exBack" aria-label="Zurück">${icon("prev")}</button><h2>${esc(ex.name)}</h2>
       <span class="chip">${KIND[kind]}</span><button type="button" id="exEditBtn" aria-label="Übung bearbeiten">${icon("edit")}</button></div>
     <form class="card exedit" id="exEdit" hidden>
@@ -815,8 +827,11 @@ async function openExercise(id) {
       <p class="muted">Alle Einträge wandern zur gewählten Übung, dieser Name bleibt als Alias erhalten. Das lässt sich nicht rückgängig machen.</p>
     </form>
     <div class="seg" id="exRangeSeg">${[["90", "3 M"], ["180", "6 M"], ["365", "1 J"], ["all", "Alle"]].map(([v, l]) => `<button type="button" data-r="${v}"${v === exRange ? ' class="active"' : ""}>${l}</button>`).join("")}</div>
-    <div class="card"><h2>${title}</h2>${sessionPts.length ? chartSVG(sessionPts, unit) + '<small>Jeder Punkt ist ein Satz, die Linie der beste Satz des Trainings.</small>' : '<p class="muted">Im gewählten Zeitraum keine Einträge.</p>'}</div>
-    <div class="card"><h2>Bestwerte</h2><div class="tiles">${tiles.map(([l, v]) => `<div class="tile"><b>${v}</b><small>${esc(l)}</small></div>`).join("")}</div>
+    <div class="card"><h2>${title}${variant != null ? ` · ${wLabel(variant)}` : ""}</h2>${sessionPts.length ? chartSVG(sessionPts, unit) + '<small>Jeder Punkt ist ein Satz, die Linie der beste Satz des Trainings.</small>' : '<p class="muted">Im gewählten Zeitraum keine Einträge.</p>'}</div>
+    <div class="card"><h2>Bestwerte</h2><div class="tiles">${tiles.map(([l, v, w]) => kind === "max_reps"
+      ? `<button type="button" class="tile${w === variant ? " active" : ""}" data-v="${w}"><b>${v}</b><small>${esc(l)}</small></button>`
+      : `<div class="tile"><b>${v}</b><small>${esc(l)}</small></div>`).join("")}</div>
+      ${kind === "max_reps" ? "<small>Tippe einen Wert, um nur diese Variante zu sehen.</small>" : ""}
       ${kind === "weight_reps" ? "<small>RM = schwerster Satz mit mindestens so vielen Wiederholungen, nicht geschätzt.</small>" : ""}</div>
     ${kind !== "time" && months.length ? `<div class="card"><h2>${kind === "weight_reps" ? "Tonnage" : "Wiederholungen"} pro Monat</h2><div class="bars">${months.map(m =>
       `<div><i style="height:${Math.max(3, metric(m) / mx * 70)}px"></i><small>${new Date(m.month + "-01T00:00").toLocaleDateString("de-DE", { month: "short" })}</small></div>`).join("")}</div>
@@ -824,6 +839,7 @@ async function openExercise(id) {
     <div class="card"><h2>Letzte Einträge</h2><ul class="exhist">${[...ss].reverse().slice(0, 10).map(s =>
       `<li data-w="${s.workout_id}"><span>${esc(setsText(kind, s.sets))}</span><small>${dayText(s.day)}${s.title ? " · " + esc(s.title) : ""}</small></li>`).join("") || '<li class="muted">Keine Einträge.</li>'}</ul></div>`;
   box.querySelectorAll(".exhist li[data-w]").forEach(el => el.onclick = () => openWorkout(+el.dataset.w, { to: "ex", id }));
+  box.querySelectorAll("button.tile[data-v]").forEach(b => b.onclick = () => { exVariant[id] = +b.dataset.v; openExercise(id); });
   $("#exBack").onclick = () => { $("#exDetail").hidden = true; $("#exListView").hidden = false; loadOverview(); };
   $("#exEditBtn").onclick = () => { $("#exEdit").hidden = !$("#exEdit").hidden; };
   $("#exRangeSeg").onclick = e => { const r = e.target.closest("button")?.dataset.r; if (r) { exRange = r; localStorage.setItem("exRange", r); openExercise(id); } };
