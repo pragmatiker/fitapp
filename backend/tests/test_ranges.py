@@ -1,4 +1,4 @@
-"""The Verlauf range picker asks /trends and /outlook for 1, 7, 28 and 365 days."""
+"""The Verlauf range picker asks /trends and /outlook for 7, 28, 90 and 365 days."""
 import os
 
 os.environ["FITAPP_DB"] = ":memory:"
@@ -19,7 +19,7 @@ def client():
         yield c
 
 
-@pytest.mark.parametrize("days", [1, 7, 28, 365])
+@pytest.mark.parametrize("days", [7, 28, 90, 365])
 def test_trends_returns_one_row_per_day(client, days):
     r = client.get(f"/api/trends?days={days}")
     assert r.status_code == 200
