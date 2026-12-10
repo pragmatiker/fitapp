@@ -27,8 +27,8 @@ def save(client, day, **kw):
 
 
 def test_save_upsert_and_summary(client):
-    assert save(client, "2026-11-28", waist_cm=86.5, chest_cm=101).status_code == 200
-    save(client, "2026-12-10", waist_cm=84, hip_cm=98)
+    assert save(client, "2026-11-28", waist_cm=86.5, chest_cm=101, thigh_cm=58).status_code == 200
+    save(client, "2026-12-10", waist_cm=84, hip_cm=98, thigh_cm=57.5)
     save(client, "2026-12-10", chest_cm=101.5)  # same day: adds a site, keeps the others
     rows = client.get("/api/measurements").json()
     assert [r["day"] for r in rows] == ["2026-12-10", "2026-11-28"]
@@ -36,6 +36,7 @@ def test_save_upsert_and_summary(client):
     s = client.get("/api/measurements/summary").json()["sites"]
     assert s["waist_cm"]["value"] == 84 and s["waist_cm"]["change"] == -2.5
     assert s["chest_cm"]["change"] == 0.5 and s["hip_cm"]["change"] is None and s["butt_cm"] is None
+    assert s["thigh_cm"]["value"] == 57.5 and s["thigh_cm"]["change"] == -0.5
 
 
 def test_null_clears_a_site_and_empty_day_is_removed(client):

@@ -60,6 +60,7 @@ ADDED_COLUMNS = [
     ("garmin_daily", "body_fat_pct", "FLOAT"),
     ("garmin_daily", "muscle_mass_kg", "FLOAT"),
     ("garmin_daily", "body_water_pct", "FLOAT"),
+    ("body_measurement", "thigh_cm", "FLOAT"),
     ("workout_exercise", "exercise_id", "INTEGER REFERENCES exercise(id)"),
 ]
 
