@@ -1001,7 +1001,9 @@ async function openMeasure() {
   const SCALE = 1.05;  // the torso is drawn 400 units high in 420 px
   // Today starts with the last values; another day (to add old measurements) starts with what is stored for that day.
   const valueFor = (k, d) => d === today ? measSummary?.sites[k]?.value : rows.find(r => r.day === d)?.[k];
-  openSheet(`<h2>Maße</h2><label class="mday">Datum<input type="date" id="measDay" value="${today}" max="${today}"></label>
+  openSheet(`<h2>Maße</h2><div class="mday"><button type="button" id="measPrev" aria-label="Vorheriger Tag">${icon("prev")}</button>
+    <input type="date" id="measDay" value="${today}" max="${today}" aria-label="Datum">
+    <button type="button" id="measNext" aria-label="Nächster Tag">${icon("next")}</button></div>
     <p class="muted">Alle Maße in cm. Tippe auf ein Feld, leer lassen, was du nicht misst.</p>
     <div class="torso">${torsoSvg()}${SITES.map(([k, label]) => `<label class="tbox ${TAPES[k].side}" style="top:${Math.round((TAPES[k].y + 4) * SCALE - 25)}px"><small>${label}</small>
         <input data-site="${k}" inputmode="decimal" autocomplete="off" placeholder="–"></label>`).join("")}</div>
@@ -1009,8 +1011,11 @@ async function openMeasure() {
   const fill = () => document.querySelectorAll(".torso input").forEach(inp => {
     const v = valueFor(inp.dataset.site, $("#measDay").value);
     inp.value = v != null ? kg1(v) : ""; inp.parentElement.classList.toggle("has", v != null); });
-  fill();
-  $("#measDay").onchange = () => { if (!$("#measDay").value) $("#measDay").value = today; fill(); };
+  const go = d => { $("#measDay").value = d > today ? today : d; $("#measNext").disabled = $("#measDay").value >= today; fill(); };
+  const step = n => { const d = new Date($("#measDay").value + "T12:00"); d.setDate(d.getDate() + n); go(iso(d)); };
+  $("#measPrev").onclick = () => step(-1); $("#measNext").onclick = () => step(1);
+  $("#measDay").onchange = () => go($("#measDay").value || today);
+  go(today);
   $("#measSave").onclick = async () => {
     const body = { day: $("#measDay").value || today };
     for (const inp of document.querySelectorAll(".torso input")) {
