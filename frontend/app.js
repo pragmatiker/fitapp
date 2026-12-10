@@ -984,20 +984,27 @@ function drawComposition(c) {
 const TORSO = `<svg viewBox="0 0 240 350" aria-hidden="true"><circle cx="120" cy="30" r="22"/>
   <path d="M104 50v14C80 70 62 78 60 100l4 92c1 14 12 22 24 24l-8 124M136 50v14c24 6 42 14 44 36l-4 92c-1 14-12 22-24 24l8 124M88 216h64M120 216v134" />
   <path class="ln" d="M62 103h-90M178 168h90M72 228h-100M168 238h110" /></svg>`;
-function openMeasure() {
-  const t = new Date().toLocaleDateString("de-DE", { day: "numeric", month: "short" });
+async function openMeasure() {
+  const rows = await api("/measurements").catch(() => []), today = iso(new Date());
   const pos = { chest_cm: "l", waist_cm: "r", butt_cm: "l", hip_cm: "r" }, top = { chest_cm: 103, waist_cm: 168, butt_cm: 228, hip_cm: 238 };
-  openSheet(`<h2>Maße · ${t}</h2><p class="muted">Tippe auf ein Feld. Leer lassen, was du nicht misst.</p>
-    <div class="torso">${TORSO}${SITES.map(([k, label]) => { const v = measSummary?.sites[k]?.value;
-      return `<label class="tbox ${pos[k]}${v != null ? " has" : ""}" style="top:${top[k] - 22}px"><small>${label} (cm)</small>
-        <input data-site="${k}" inputmode="decimal" autocomplete="off" placeholder="–" value="${v != null ? kg1(v) : ""}"></label>`; }).join("")}</div>
+  // Today starts with the last values; another day (to add old measurements) starts with what is stored for that day.
+  const valueFor = (k, d) => d === today ? measSummary?.sites[k]?.value : rows.find(r => r.day === d)?.[k];
+  openSheet(`<h2>Maße</h2><label class="mday">Datum<input type="date" id="measDay" value="${today}" max="${today}"></label>
+    <p class="muted">Tippe auf ein Feld. Leer lassen, was du nicht misst.</p>
+    <div class="torso">${TORSO}${SITES.map(([k, label]) => `<label class="tbox ${pos[k]}" style="top:${top[k] - 22}px"><small>${label} (cm)</small>
+        <input data-site="${k}" inputmode="decimal" autocomplete="off" placeholder="–"></label>`).join("")}</div>
     <button type="button" class="primary" id="measSave">Speichern</button>`);
+  const fill = () => document.querySelectorAll(".torso input").forEach(inp => {
+    const v = valueFor(inp.dataset.site, $("#measDay").value);
+    inp.value = v != null ? kg1(v) : ""; inp.parentElement.classList.toggle("has", v != null); });
+  fill();
+  $("#measDay").onchange = () => { if (!$("#measDay").value) $("#measDay").value = today; fill(); };
   $("#measSave").onclick = async () => {
-    const body = { day: iso(new Date()) };
+    const body = { day: $("#measDay").value || today };
     for (const inp of document.querySelectorAll(".torso input")) {
-      const k = inp.dataset.site, txt = inp.value.trim().replace(",", "."), prev = measSummary?.sites[k];
+      const k = inp.dataset.site, txt = inp.value.trim().replace(",", ".");
       if (txt) { const n = parseFloat(txt); if (!(n > 20 && n < 300)) return toast(`${SITES.find(s => s[0] === k)[1]}: bitte in Zentimetern angeben`); body[k] = n; }
-      else if (prev?.day === body.day) body[k] = null;  // emptied today's value
+      else if (rows.find(r => r.day === body.day)?.[k] != null) body[k] = null;  // emptied a value stored for this day
     }
     if (Object.keys(body).length === 1) return toast("Kein Wert eingetragen");
     try { await post("/measurements", body); closeSheet(); toast("Maße gespeichert ✓"); loadBody(range); }
