@@ -922,6 +922,7 @@ async function loadTrends() {
       options: { plugins: { legend: { labels: { color: "#e5e7eb" } } }, scales: { x: { ticks: { color: "#9ca3af", maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }, y: { ticks: { color: "#9ca3af" } } } } });
   };
   drawOutlook(o);
+  loadBody(asked);
   const weight = [{ label: "kg", data: t.map(d => d.weight_kg), borderColor: "#22c55e", spanGaps: true, pointRadius: dots }];
   if (o?.target_weight_kg) weight.push({ label: "Ziel", data: t.map(() => o.target_weight_kg), borderColor: "#9ca3af",
     borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 });
@@ -930,6 +931,97 @@ async function loadTrends() {
     { label: "gegessen", data: t.map(d => d.intake_kcal), backgroundColor: "#3b82f6" },
     { label: "verbrannt", data: t.map(d => d.burned_kcal), backgroundColor: "#f97316" }], "bar");
   draw("#chartSteps", [{ label: "Schritte", data: t.map(d => d.steps), backgroundColor: "#a855f7" }], "bar");
+}
+
+// ---------- body data on Verlauf: measurements and Garmin body composition ----------
+const SITES = [["chest_cm", "Brust"], ["waist_cm", "Taille"], ["butt_cm", "Po"], ["hip_cm", "Hüfte"]];
+const chg = (c, unit) => c == null ? "" : `${c > 0 ? "+" : c < 0 ? "−" : "±"}${kg1(Math.abs(c))}${unit}`;
+const shortDay = d => new Date(d + "T12:00").toLocaleDateString("de-DE", { day: "numeric", month: "short" });
+function openSheet(html) {
+  $("#sheetContent").innerHTML = html; $("#sheet").hidden = false; $(".sheetbody").scrollTop = 0;
+}
+const closeSheet = () => { $("#sheet").hidden = true; $("#sheetContent").replaceChildren(); charts["#chartHist"]?.destroy(); };
+$("#sheetBg").onclick = closeSheet;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
+
+let measSummary = null;
+async function loadBody(asked) {
+  const [m, c] = await Promise.all([api("/measurements/summary").catch(() => null), api(`/body-composition?days=${asked}`).catch(() => null)]);
+  if (asked !== range) return;
+  drawMeasurements(m); drawComposition(c || []);
+}
+function drawMeasurements(m) {
+  measSummary = m;
+  const have = SITES.filter(([k]) => m?.sites[k]);
+  $("#measRows").innerHTML = have.map(([k, label]) => { const s = m.sites[k];
+    return `<button type="button" class="mrow" data-site="${k}"><span>${label}</span><span><b>${kg1(s.value)} cm</b><span class="chg">${chg(s.change, "")}</span></span></button>`; }).join("");
+  $("#measRows").querySelectorAll("[data-site]").forEach(b => b.onclick = () => openHistory(b.dataset.site));
+  const ago = m?.days_ago;
+  $("#measFoot").textContent = !have.length ? "Noch keine Maße. Tippe auf „+ Messen“."
+    : ago === 0 ? "Heute gemessen" : `Zuletzt gemessen vor ${ago} ${ago === 1 ? "Tag" : "Tagen"}`;
+}
+function drawComposition(c) {
+  $("#compCard").hidden = !c.length;  // stays hidden until a Garmin scale with body analysis delivers data
+  if (!c.length) return;
+  const last = k => [...c].reverse().find(r => r[k] != null)?.[k];
+  const first = k => c.find(r => r[k] != null)?.[k];
+  const tile = (k, label, unit) => { const v = last(k);
+    if (v == null) return "";
+    const d = c.filter(r => r[k] != null).length > 1 ? v - first(k) : null;
+    return `<div><b>${kg1(v)}${unit}</b><small>${label}</small><span class="chg">${d == null ? "" : chg(Math.round(d * 10) / 10, "")}</span></div>`; };
+  $("#compTiles").innerHTML = tile("body_fat_pct", "Körperfett", " %") + tile("muscle_mass_kg", "Skelettmuskel", " kg") + tile("body_water_pct", "Wasser", " %");
+  const labels = c.map(r => shortDay(r.date));
+  const line = (key, label, color, axis) => ({ label, data: c.map(r => r[key]), borderColor: color, spanGaps: true, pointRadius: c.length > 30 ? 0 : 3, yAxisID: axis });
+  charts["#chartComp"]?.destroy();
+  charts["#chartComp"] = new Chart($("#chartComp"), { type: "line", data: { labels, datasets: [
+      line("body_fat_pct", "Körperfett %", "#f97316", "y"), line("muscle_mass_kg", "Muskelmasse kg", "#22c55e", "y1")] },
+    options: { plugins: { legend: { labels: { color: "#e5e7eb" } } }, scales: {
+      x: { ticks: { color: "#9ca3af", maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } },
+      y: { position: "left", ticks: { color: "#f97316" } }, y1: { position: "right", grid: { drawOnChartArea: false }, ticks: { color: "#22c55e" } } } } });
+}
+
+// Torso sheet: tap a box, type the tape measure. Prefilled with the last values; an emptied box is not saved.
+const TORSO = `<svg viewBox="0 0 240 350" aria-hidden="true"><circle cx="120" cy="30" r="22"/>
+  <path d="M104 50v14C80 70 62 78 60 100l4 92c1 14 12 22 24 24l-8 124M136 50v14c24 6 42 14 44 36l-4 92c-1 14-12 22-24 24l8 124M88 216h64M120 216v134" />
+  <path class="ln" d="M62 103h-90M178 168h90M72 228h-100M168 238h110" /></svg>`;
+function openMeasure() {
+  const t = new Date().toLocaleDateString("de-DE", { day: "numeric", month: "short" });
+  const pos = { chest_cm: "l", waist_cm: "r", butt_cm: "l", hip_cm: "r" }, top = { chest_cm: 103, waist_cm: 168, butt_cm: 228, hip_cm: 238 };
+  openSheet(`<h2>Maße · ${t}</h2><p class="muted">Tippe auf ein Feld. Leer lassen, was du nicht misst.</p>
+    <div class="torso">${TORSO}${SITES.map(([k, label]) => { const v = measSummary?.sites[k]?.value;
+      return `<label class="tbox ${pos[k]}${v != null ? " has" : ""}" style="top:${top[k] - 22}px"><small>${label} (cm)</small>
+        <input data-site="${k}" inputmode="decimal" autocomplete="off" placeholder="–" value="${v != null ? kg1(v) : ""}"></label>`; }).join("")}</div>
+    <button type="button" class="primary" id="measSave">Speichern</button>`);
+  $("#measSave").onclick = async () => {
+    const body = { day: iso(new Date()) };
+    for (const inp of document.querySelectorAll(".torso input")) {
+      const k = inp.dataset.site, txt = inp.value.trim().replace(",", "."), prev = measSummary?.sites[k];
+      if (txt) { const n = parseFloat(txt); if (!(n > 20 && n < 300)) return toast(`${SITES.find(s => s[0] === k)[1]}: bitte in Zentimetern angeben`); body[k] = n; }
+      else if (prev?.day === body.day) body[k] = null;  // emptied today's value
+    }
+    if (Object.keys(body).length === 1) return toast("Kein Wert eingetragen");
+    try { await post("/measurements", body); closeSheet(); toast("Maße gespeichert ✓"); loadBody(range); }
+    catch (e) { toast("Fehler: " + e.message); }
+  };
+}
+$("#measAdd").onclick = openMeasure;
+
+async function openHistory(site) {
+  const label = SITES.find(s => s[0] === site)[1];
+  const rows = (await api("/measurements")).filter(r => r[site] != null);
+  const asc = [...rows].reverse();
+  openSheet(`<h2>${label}</h2><p class="muted">Alle Messungen in cm</p>
+    ${asc.length > 1 ? '<canvas id="chartHist"></canvas>' : ""}
+    <div style="margin-top:8px">${rows.map(r => `<div class="mhist"><span>${shortDay(r.day)} ${r.day.slice(0, 4)}</span><b>${kg1(r[site])} cm</b>
+      <button type="button" data-del="${r.day}" aria-label="Messung löschen">${icon("trash")}</button></div>`).join("")}</div>`);
+  if (asc.length > 1 && window.Chart) charts["#chartHist"] = new Chart($("#chartHist"), { type: "line",
+    data: { labels: asc.map(r => shortDay(r.day)), datasets: [{ label: label + " cm", data: asc.map(r => r[site]), borderColor: "#22c55e" }] },
+    options: { plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#9ca3af", maxRotation: 0, autoSkip: true, maxTicksLimit: 6 } }, y: { ticks: { color: "#9ca3af" } } } } });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm(`${label}-Messung vom ${shortDay(b.dataset.del)} löschen?`)) return;
+    try { await post("/measurements", { day: b.dataset.del, [site]: null }); toast("Gelöscht"); await loadBody(range); openHistory(site); }
+    catch (e) { toast("Fehler: " + e.message); }
+  });
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");

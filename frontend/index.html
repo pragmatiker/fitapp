@@ -220,6 +220,17 @@
         <button data-days="90">3M</button>
         <button data-days="365">1J</button>
       </div>
+      <div class="card"><h2>Gewicht</h2><canvas id="chartWeight"></canvas></div>
+      <div class="card" id="compCard" hidden>
+        <h2>Körperzusammensetzung <small class="src">Garmin</small></h2>
+        <div class="tiles" id="compTiles"></div>
+        <canvas id="chartComp"></canvas>
+      </div>
+      <div class="card" id="measCard">
+        <h2>Körpermaße <button type="button" class="link plus" id="measAdd">+ Messen</button></h2>
+        <div id="measRows"></div>
+        <p class="muted" id="measFoot"></p>
+      </div>
       <div class="card" id="outlookCard" hidden>
         <h2>Zielgewicht</h2>
         <div class="stats">
@@ -232,7 +243,6 @@
         <p class="muted" id="olHint" hidden></p>
         <p class="muted" id="olFoot"></p>
       </div>
-      <div class="card"><h2>Gewicht</h2><canvas id="chartWeight"></canvas></div>
       <div class="card"><h2>Kalorien: gegessen vs. verbrannt</h2><canvas id="chartKcal"></canvas></div>
       <div class="card"><h2>Schritte</h2><canvas id="chartSteps"></canvas></div>
     </section>
@@ -246,6 +256,10 @@
     <button data-tab="goals"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span>Settings</span></button>
   </nav>
 
+  <div id="sheet" class="sheet" hidden>
+    <div class="sheetbg" id="sheetBg"></div>
+    <div class="sheetbody" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetContent"></div></div>
+  </div>
   <div id="toast" hidden></div>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js" defer></script>
   <script src="/app.js" type="module"></script>

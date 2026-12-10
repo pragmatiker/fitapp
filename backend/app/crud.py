@@ -13,6 +13,8 @@ from sqlmodel import Session, col, func, or_, select
 from .models import (
     ApiKey,
     ApiKeyStatus,
+    BodyMeasurement,
+    BodyMeasurementSave,
     DaySummary,
     Exercise,
     ExerciseAlias,
@@ -28,6 +30,7 @@ from .models import (
     GarminDaily,
     GoalsRead,
     GoalsUpdate,
+    MEASUREMENT_SITES,
     Intensity,
     LogSource,
     MealTemplate,
@@ -221,6 +224,56 @@ def log_meal_template(session: Session, template_id: int, data: MealTemplateLog)
     for e in entries:
         session.refresh(e)
     return entries
+
+
+# --------------------------------------------------------------------------- body measurements
+def save_measurement(session: Session, data: BodyMeasurementSave) -> BodyMeasurement | None:
+    """Store the sent sites for a day (one row per day). Returns None when the day has no value left."""
+    sent = [k for k in MEASUREMENT_SITES if k in data.model_fields_set]
+    if not sent:
+        raise ValueError("no measurement sent")
+    row = session.exec(select(BodyMeasurement).where(BodyMeasurement.day == data.day)).first() \
+        or BodyMeasurement(day=data.day)
+    for k in sent:
+        setattr(row, k, getattr(data, k))
+    if all(getattr(row, k) is None for k in MEASUREMENT_SITES):
+        if row.id is not None:
+            session.delete(row)
+            session.commit()
+        return None
+    session.add(row)
+    session.commit()
+    session.refresh(row)
+    return row
+
+
+def list_measurements(session: Session) -> list[BodyMeasurement]:
+    """All days with a measurement, newest first."""
+    return list(session.exec(select(BodyMeasurement).order_by(col(BodyMeasurement.day).desc())))
+
+
+def measurement_summary(session: Session, today: date | None = None) -> dict:
+    """Per site: the last value, the day it was measured, the change to the value measured before it, and the count."""
+    today = today or date.today()
+    rows = list_measurements(session)
+    sites = {}
+    for k in MEASUREMENT_SITES:
+        have = [(r.day, getattr(r, k)) for r in rows if getattr(r, k) is not None]
+        if not have:
+            sites[k] = None
+            continue
+        (d, v), prev = have[0], (have[1][1] if len(have) > 1 else None)
+        sites[k] = {"day": d, "value": v, "change": round(v - prev, 1) if prev is not None else None, "count": len(have)}
+    last = max((s["day"] for s in sites.values() if s), default=None)
+    return {"sites": sites, "last_day": last, "days_ago": (today - last).days if last else None}
+
+
+def body_composition(session: Session, start: date, end: date) -> list[GarminDaily]:
+    """Days in the range that have body composition values from the Garmin cache, oldest first."""
+    return list(session.exec(select(GarminDaily).where(
+        GarminDaily.day >= start, GarminDaily.day <= end,
+        or_(col(GarminDaily.body_fat_pct).is_not(None), col(GarminDaily.muscle_mass_kg).is_not(None),
+            col(GarminDaily.body_water_pct).is_not(None))).order_by(GarminDaily.day)))
 
 
 # --------------------------------------------------------------------------- workouts

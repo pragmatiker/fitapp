@@ -16,7 +16,8 @@ Usage (garmin.py provides the fetcher):
     rows = load_days(session, garmin.fetch_days, days=30)
 
 `fetch_days(start, end)` must return `(ok, {day: values})` with day as ISO string. values may
-have steps, kcal_total, kcal_active, kcal_bmr, weight_kg and activities; a key that is missing
+have steps, kcal_total, kcal_active, kcal_bmr, weight_kg, body_fat_pct, muscle_mass_kg,
+body_water_pct and activities; a key that is missing
 leaves the stored value alone. When ok is False nothing is stored.
 """
 
@@ -33,7 +34,8 @@ from .models import GarminDaily, utcnow
 
 FINAL_AFTER_DAYS = 2
 REFRESH_AFTER_S = 15 * 60
-FIELDS = ("steps", "kcal_total", "kcal_active", "kcal_bmr", "weight_kg", "activities")
+FIELDS = ("steps", "kcal_total", "kcal_active", "kcal_bmr", "weight_kg", "body_fat_pct", "muscle_mass_kg",
+          "body_water_pct", "activities")
 
 FetchDays = Callable[[str, str], tuple[bool, dict[str, dict]]]
 

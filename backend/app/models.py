@@ -13,7 +13,8 @@ Workout         A strength / calisthenics / CrossFit session (no kcal: only the 
 WorkoutExercise The exercises of a workout, linked to an Exercise.
 WorkoutSet      One set of a WorkoutExercise: reps, added weight (negative = assisted) or hold time.
 Exercise        The exercise library: one row per exercise, with what counts as progress (kind).
-GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight).
+GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight, body composition).
+BodyMeasurement Tape measurements (chest, waist, butt, hips in cm) of one day, entered by hand.
 
 Settings        One row with the daily targets (kcal and macro split in percent) and the target weight.
 ApiKey          Garmin / OpenAI keys entered in the app (override the environment).
@@ -394,6 +395,10 @@ class GarminDaily(SQLModel, table=True):
     kcal_active: float | None = None
     kcal_bmr: float | None = None
     weight_kg: float | None = None
+    # Body composition from a Garmin scale. Only set on days with a weigh-in that carried it (never carried forward).
+    body_fat_pct: float | None = None
+    muscle_mass_kg: float | None = None
+    body_water_pct: float | None = None
     activities: list | None = Field(default=None, sa_column=Column(JSON))  # parsed Garmin activities of the day
     fetched_at: datetime = Field(default_factory=utcnow)
 
@@ -462,3 +467,36 @@ class DaySummary(SQLModel):
     steps: int | None = None
     weight_kg: float | None = None
     balance: float | None = None   # kcal_in - kcal_garmin; negative = deficit
+
+
+# --------------------------------------------------------------------------- body measurements
+MEASUREMENT_SITES = ("chest_cm", "waist_cm", "butt_cm", "hip_cm")
+
+
+class BodyMeasurement(SQLModel, table=True):
+    """Tape measurements of one day (one row per day). A site that was not measured is NULL."""
+    __tablename__ = "body_measurement"
+    id: int | None = Field(default=None, primary_key=True)
+    day: date = Field(unique=True, index=True)
+    chest_cm: float | None = None
+    waist_cm: float | None = None
+    butt_cm: float | None = None
+    hip_cm: float | None = None
+
+
+class BodyMeasurementSave(SQLModel):
+    """Saves the sites that are sent for a day. A site sent as null is cleared; a site left out is untouched."""
+    day: date = Field(default_factory=date.today)
+    chest_cm: float | None = Field(default=None, gt=20, lt=300)
+    waist_cm: float | None = Field(default=None, gt=20, lt=300)
+    butt_cm: float | None = Field(default=None, gt=20, lt=300)
+    hip_cm: float | None = Field(default=None, gt=20, lt=300)
+
+
+class BodyMeasurementRead(SQLModel):
+    id: int
+    day: date
+    chest_cm: float | None = None
+    waist_cm: float | None = None
+    butt_cm: float | None = None
+    hip_cm: float | None = None

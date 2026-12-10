@@ -136,3 +136,17 @@ def test_fetch_days_summary_failure(fake):
     api = fake({garmin.DAILY_PATH: RuntimeError("boom")})
     assert garmin.fetch_days("2026-12-06", "2026-12-06") == (False, {})
     assert len(api.calls) == 1
+
+
+def test_fetch_days_body_composition_only_on_measured_days(fake):
+    fake({garmin.DAILY_PATH: {"data": [_daily("2026-12-04", 100, 2000)]},
+          f"{garmin.WEIGHT_RANGE_PATH}/2026-12-04/2026-12-05": {
+              "dailyWeightSummaries": [
+                  {"summaryDate": "2026-12-04", "latestWeight": {"weight": 80000, "bodyFat": 17.84,
+                                                                 "muscleMass": 34200, "bodyWater": 56.0}},
+                  {"summaryDate": "2026-12-05", "latestWeight": {"weight": 79800}}]},  # manual weight, no analysis
+          garmin.ACTIVITIES_PATH: []})
+    ok, days = garmin.fetch_days("2026-12-04", "2026-12-05")
+    assert days["2026-12-04"]["body_fat_pct"] == 17.8 and days["2026-12-04"]["muscle_mass_kg"] == 34.2
+    assert days["2026-12-04"]["body_water_pct"] == 56.0
+    assert days["2026-12-05"]["weight_kg"] == 79.8 and days["2026-12-05"]["body_fat_pct"] is None
