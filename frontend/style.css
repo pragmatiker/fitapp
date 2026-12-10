@@ -168,10 +168,14 @@ button.tile.active { border-color:#22c55e; background:#14301f; }
 .grab { width:44px; height:4px; border-radius:2px; background:#334155; margin:4px auto 12px; }
 .sheetbody h2 { margin:4px 0 2px; font-size:1.15rem; }
 .primary { width:100%; background:var(--acc); color:#04140a; font-weight:600; margin-top:12px; }
-.torso { position:relative; height:350px; margin:8px 0 0; }
-.torso svg { overflow:visible; position:absolute; left:50%; top:0; height:100%; width:auto; transform:translateX(-50%); stroke:#475569; fill:none; stroke-width:1.5; }
-.torso svg .ln { stroke:#334155; stroke-width:1; }
-.tbox { position:absolute; width:96px; background:var(--card); border:1.5px solid #334155; border-radius:8px; padding:4px 8px; margin:0; }
+.torso { position:relative; height:420px; margin:8px 0 0; }
+.torso svg { overflow:visible; position:absolute; left:50%; top:0; height:100%; width:auto; transform:translateX(-50%); }
+.torso .fig { fill:#1b2433; stroke:#475569; stroke-width:1.5; stroke-linejoin:round; }
+.torso .fig2 { fill:none; stroke:#334155; stroke-width:1.2; stroke-linecap:round; }
+.torso .ln { stroke:#475569; stroke-width:1; stroke-dasharray:3 3; fill:none; }
+.torso .tape { fill:none; stroke:#eab308; stroke-width:6; stroke-linecap:round; }
+.torso .tick { fill:none; stroke:#0b0f17; stroke-width:6; stroke-dasharray:1 5; opacity:.55; }
+.tbox { position:absolute; width:92px; background:var(--card); border:1.5px solid #334155; border-radius:8px; padding:4px 8px; margin:0; }
 .tbox:focus-within, .tbox.has { border-color:var(--acc); }
 .tbox small { font-size:.75rem; } .tbox input { outline:none; border:none; background:none; padding:0; font-size:1.05rem; font-weight:600; width:100%; }
 .tbox.l { left:0; } .tbox.r { right:0; }

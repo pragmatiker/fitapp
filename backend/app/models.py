@@ -14,7 +14,7 @@ WorkoutExercise The exercises of a workout, linked to an Exercise.
 WorkoutSet      One set of a WorkoutExercise: reps, added weight (negative = assisted) or hold time.
 Exercise        The exercise library: one row per exercise, with what counts as progress (kind).
 GarminDaily     Persistent cache of Garmin daily values (steps, calories, weight, body composition).
-BodyMeasurement Tape measurements (chest, waist, butt, hips in cm) of one day, entered by hand.
+BodyMeasurement Tape measurements (chest, waist, hips, butt, thigh in cm) of one day, entered by hand.
 
 Settings        One row with the daily targets (kcal and macro split in percent) and the target weight.
 ApiKey          Garmin / OpenAI keys entered in the app (override the environment).
@@ -470,7 +470,7 @@ class DaySummary(SQLModel):
 
 
 # --------------------------------------------------------------------------- body measurements
-MEASUREMENT_SITES = ("chest_cm", "waist_cm", "butt_cm", "hip_cm")
+MEASUREMENT_SITES = ("chest_cm", "waist_cm", "hip_cm", "butt_cm", "thigh_cm")
 
 
 class BodyMeasurement(SQLModel, table=True):
@@ -482,6 +482,7 @@ class BodyMeasurement(SQLModel, table=True):
     waist_cm: float | None = None
     butt_cm: float | None = None
     hip_cm: float | None = None
+    thigh_cm: float | None = None
 
 
 class BodyMeasurementSave(SQLModel):
@@ -491,6 +492,7 @@ class BodyMeasurementSave(SQLModel):
     waist_cm: float | None = Field(default=None, gt=20, lt=300)
     butt_cm: float | None = Field(default=None, gt=20, lt=300)
     hip_cm: float | None = Field(default=None, gt=20, lt=300)
+    thigh_cm: float | None = Field(default=None, gt=20, lt=300)
 
 
 class BodyMeasurementRead(SQLModel):
@@ -500,3 +502,4 @@ class BodyMeasurementRead(SQLModel):
     waist_cm: float | None = None
     butt_cm: float | None = None
     hip_cm: float | None = None
+    thigh_cm: float | None = None
