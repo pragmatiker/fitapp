@@ -898,8 +898,8 @@ function drawOutlook(o) {
 }
 $("#olSetTarget").onclick = () => openTab("goals");
 const charts = {};
-// Verlauf range: days shown in the charts. 4W = 28 days, 1J = 365 days. The choice is kept on the device.
-const RANGES = [1, 7, 28, 365];
+// Verlauf range: days shown in the charts. 4W = 28 days, 3M = 90 days, 1J = 365 days. The choice is kept on the device.
+const RANGES = [7, 28, 90, 365];
 let range = RANGES.includes(+localStorage.getItem("trendRange")) ? +localStorage.getItem("trendRange") : 28;
 function drawRangePick() {
   document.querySelectorAll("#rangePick button").forEach(b => b.classList.toggle("active", +b.dataset.days === range));
@@ -911,7 +911,7 @@ drawRangePick();
 async function loadTrends() {
   if (!window.Chart) return setTimeout(loadTrends, 300);
   const asked = range;
-  // The outlook needs enough days to say anything, so it looks back at least two weeks even for 1T and 7T.
+  // The outlook needs enough days to say anything, so it looks back at least two weeks even for 7T.
   const [t, o] = await Promise.all([api(`/trends?days=${asked}`), api(`/outlook?days=${Math.max(asked, 14)}`).catch(() => null)]);
   if (asked !== range) return;  // another range was picked while this one loaded
   const labels = t.map(d => asked > 31 ? new Date(d.date + "T12:00").toLocaleDateString("de-DE", { day: "numeric", month: "short" }) : d.date.slice(5));
