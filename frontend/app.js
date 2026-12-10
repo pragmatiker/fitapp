@@ -256,7 +256,8 @@ function li(html, onDelete) {
 // Touching anywhere else (also the row itself) closes it. Vertical movement stays a normal scroll (touch-action: pan-y in the CSS).
 const SWIPE_OPEN = 70;   // px the row moves: trash button width plus gap, see style.css
 let openRow = null;
-const closeRow = () => { if (openRow) { openRow.style.transform = ""; openRow = null; } };
+let rowClosedAt = 0;   // a tap that only closes an open row must not also open the amount sheet
+const closeRow = () => { if (openRow) { openRow.style.transform = ""; openRow = null; rowClosedAt = Date.now(); } };
 document.addEventListener("pointerdown", e => { if (openRow && !e.target.closest(".trash")) closeRow(); }, true);
 function swipeToDelete(el, onDelete) {
   const trash = Object.assign(document.createElement("button"), { className: "trash", innerHTML: icon("trash"), ariaLabel: "Löschen", tabIndex: -1 });
@@ -266,7 +267,7 @@ function swipeToDelete(el, onDelete) {
   const settle = open => { el.style.transition = ""; el.style.transform = open ? `translateX(${-SWIPE_OPEN}px)` : ""; openRow = open ? el : openRow === el ? null : openRow; x0 = null; };
   el.addEventListener("touchstart", e => {
     if (e.touches.length !== 1) return settle(false);
-    ({ clientX: x0, clientY: y0 } = e.touches[0]); dx = 0; dir = null;
+    ({ clientX: x0, clientY: y0 } = e.touches[0]); dx = 0; dir = null; el._dragged = false;
   }, { passive: true });
   el.addEventListener("touchmove", e => {
     if (x0 == null || dir === "y") return;
@@ -275,13 +276,36 @@ function swipeToDelete(el, onDelete) {
       if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
       dir = mx < 0 && Math.abs(mx) > Math.abs(my) ? "x" : "y";
       if (dir === "y") return;
-      el.style.transition = "none";
+      el.style.transition = "none"; el._dragged = true;
     }
     dx = Math.max(-SWIPE_OPEN, Math.min(0, mx));
     el.style.transform = `translateX(${dx}px)`;
   }, { passive: true });
   el.addEventListener("touchend", () => { if (dir === "x" && x0 != null) settle(-dx > SWIPE_OPEN / 2); });
   el.addEventListener("touchcancel", () => settle(false));
+}
+// Sheet to change the amount of a logged entry; kcal and macros scale with it (the server does the same sum on save).
+function editAmount(f) {
+  openSheet(`<h2>${esc(f.name)}</h2>
+    <label for="eaGrams">Menge (g)</label>
+    <input id="eaGrams" type="number" inputmode="decimal" min="0.1" step="any" value="${+f.grams}">
+    <p class="muted"><b id="eaKcal"></b> kcal<br><span id="eaMacros"></span></p>
+    <button id="eaSave" class="primary">Speichern</button>`);
+  const input = $("#eaGrams");
+  const preview = () => {
+    const g = +input.value, k = g / f.grams;
+    $("#eaKcal").textContent = g > 0 ? fmt(f.kcal * k) : "–";
+    $("#eaMacros").innerHTML = g > 0 ? macros(f.protein_g * k, f.carbs_g * k, f.fat_g * k) : "";
+    $("#eaSave").disabled = !(g > 0);
+  };
+  const save = async () => {
+    const g = +input.value; if (!(g > 0)) return;
+    try { await api(`/food-log/${f.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ grams: g }) }); }
+    catch (e) { toast("Fehler: " + e.message); return; }
+    closeSheet(); toast(`${f.name}: ${fmt(g)} g ✓`); refresh();
+  };
+  input.oninput = preview; input.onfocus = () => input.select(); input.onkeydown = e => { if (e.key === "Enter") save(); };
+  $("#eaSave").onclick = save; preview(); input.focus(); input.select();
 }
 // Deletes at once and offers to put the entry back (a new row with the same values).
 async function deleteFood(f) {
@@ -318,6 +342,10 @@ function drawFood(food) {
       const el = li(`<span>${esc(f.name)}${f.grams == null ? "" : `<small>${fmt(f.grams)} g</small>`}</span><b>${fmt(f.kcal)} kcal</b><small class="rowmacros">${macros(f.protein_g, f.carbs_g, f.fat_g)}</small>`,
         () => deleteFood(f));
       swipeToDelete(el, () => deleteFood(f));
+      if (f.grams) {   // tap on the row (not on its buttons) changes the amount
+        el.classList.add("editable");
+        el.onclick = e => { if (!e.target.closest("select, button") && !el._dragged && Date.now() - rowClosedAt > 500) editAmount(f); };
+      }
       const move = Object.assign(document.createElement("select"), { className: "move", ariaLabel: "Mahlzeit ändern" });
       move.innerHTML = `<option value="" hidden></option>` + Object.entries(MEALS).filter(([k]) => k !== key).map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
       move.onchange = async () => {
@@ -330,7 +358,7 @@ function drawFood(food) {
     }
     group.append(ul, templateSaveButton(key, items.length)); box.append(group);
   }
-  box.insertAdjacentHTML("beforeend", `<small class="swipehint">Zum Löschen nach links wischen</small>`);   // shown on touch screens only
+  box.insertAdjacentHTML("beforeend", `<small class="swipehint">Antippen: Menge ändern · Nach links wischen: löschen</small>`);   // shown on touch screens only
 }
 
 // Garmin values are refreshed by the server at most every 15 minutes; the button asks right now.

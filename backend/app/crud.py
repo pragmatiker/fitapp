@@ -148,7 +148,18 @@ def update_food_log(session: Session, entry_id: int, data: FoodLogUpdate) -> Foo
     entry = session.get(FoodLog, entry_id)
     if entry is None:
         raise NotFound(f"food log {entry_id}")
-    entry.meal = data.meal
+    sent = data.model_dump(exclude_unset=True)
+    if "grams" in sent:
+        if data.grams is None:
+            raise ValueError("grams must be a number")
+        if not entry.grams:
+            raise ValueError("this entry has no amount to change")
+        factor = data.grams / entry.grams   # kcal and macros were copied at log time, so they scale with the amount
+        for field in ("kcal", "protein_g", "carbs_g", "fat_g"):
+            setattr(entry, field, round(getattr(entry, field) * factor, 2))
+        entry.grams = data.grams
+    if "meal" in sent:
+        entry.meal = data.meal
     session.add(entry)
     session.commit()
     session.refresh(entry)

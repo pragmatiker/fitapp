@@ -155,8 +155,10 @@ class FoodLogFromBarcode(SQLModel):
 
 
 class FoodLogUpdate(SQLModel):
-    """Move an entry to another meal (None = no meal)."""
+    """Change an entry. Only the fields that are sent change: `meal` moves it (null = no meal),
+    `grams` sets a new amount and scales kcal and macros in proportion."""
     meal: Meal | None = None
+    grams: float | None = Field(default=None, gt=0)
 
 
 class FoodLogRead(FoodLogBase):
