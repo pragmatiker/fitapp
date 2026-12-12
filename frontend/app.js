@@ -605,9 +605,17 @@ $("#mealEstimate").onclick = async () => {
   $("#mealEstimate").disabled = false; $("#mealEstimate").textContent = "Schätzen";
 };
 $("#mealLog").onclick = async () => {
-  const m = mealEstimate;
-  await post("/food-log", { day, name: m.name, grams: m.grams || null, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g, note: m.note, source: "ai_text", meal, eaten_at: nowTime() });
-  logged(); $("#mealResult").hidden = true; $("#mealText").value = ""; refresh();
+  const m = mealEstimate, btn = $("#mealLog");
+  // One entry per ingredient (so each can be moved, changed or deleted on its own); the summary only if the AI sent no items.
+  const rows = m.items?.length ? m.items : [{ name: m.name, grams: m.grams, kcal: m.kcal, protein_g: m.protein_g, carbs_g: m.carbs_g, fat_g: m.fat_g }];
+  const at = nowTime();
+  btn.disabled = true;
+  try {
+    for (const r of rows)   // one after the other, so the entries keep the order of the text
+      await post("/food-log", { day, name: r.name, grams: r.grams || null, kcal: r.kcal, protein_g: r.protein_g, carbs_g: r.carbs_g, fat_g: r.fat_g, note: rows.length === 1 ? m.note : null, source: "ai_text", meal, eaten_at: at });
+    logged(); $("#mealResult").hidden = true; $("#mealText").value = "";
+  } catch (e) { toast("Fehler: " + e.message); }
+  btn.disabled = false; refresh();
 };
 
 // ---------- workouts ----------
