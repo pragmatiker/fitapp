@@ -16,6 +16,8 @@ from . import keys
 
 log = logging.getLogger(__name__)
 MODEL = os.getenv("FITAPP_AI_MODEL", "gpt-4o-mini")
+# FITAPP_REFERENCE_VALUES=0 leaves the reference table out of the meal prompt, to see what the model knows by itself.
+REFERENCE_VALUES = os.getenv("FITAPP_REFERENCE_VALUES", "1").strip().lower() not in ("0", "false", "off", "no")
 
 _client: tuple[str | None, object] | None = None  # (key it was built with, client)
 
@@ -46,8 +48,7 @@ class MealItem(BaseModel):
         description="State of the food the weight refers to. 'raw' if the user wrote roh/raw or gave no state for "
                     "meat, fish, rice, pasta, vegetables; 'cooked' only if the user wrote gekocht/gebraten/cooked/"
                     "gegart; 'as_is' for foods that are eaten as they are (bread, honey, oil, dairy, fruit)")
-    kcal_100g: float = Field(description="Typical food-table value per 100 g for exactly this state "
-                                         "(see the reference values in the instructions)")
+    kcal_100g: float = Field(description="Typical food-table value per 100 g for exactly this state")
     protein_100g: float
     carbs_100g: float
     fat_100g: float
@@ -106,6 +107,14 @@ class LabelReading(BaseModel):
     confidence: float = Field(description="0 to 1, how clearly the label could be read")
 
 
+_REFERENCE_VALUES_TEXT = (
+    "- Reference values per 100 g (kcal, protein, carbs, fat); use exactly these for these foods and states:\n"
+    "  Hähnchenbrust raw 110, 23, 0, 1.5; cooked 165, 31, 0, 3.6.\n"
+    "  Reis (weiß) raw 350, 7, 77, 0.6; cooked 130, 2.7, 28, 0.3.\n"
+    "  Nudeln raw 355, 12.5, 72, 1.5; cooked 150, 5.5, 30, 1.\n"
+    "  Kartoffeln raw 70, 2, 15, 0.1; cooked 77, 2, 17, 0.1.\n"
+)
+
 MEAL_PROMPT = (
     "You are a precise nutritionist. Split the described meal into its ingredients. For each ingredient give the "
     "amount, its unit, the weight of one unit in grams, and typical food-composition-table values per 100 g "
@@ -119,11 +128,6 @@ MEAL_PROMPT = (
     "- A stated weight refers to the food as described: 'gekocht'/'cooked' means cooked weight and cooked values. "
     "Without such a word, meat, fish, rice, pasta and vegetables are raw weight with raw values. Set 'state' first and "
     "then use the per 100 g values of that state.\n"
-    "- Reference values per 100 g (kcal, protein, carbs, fat); use exactly these for these foods and states:\n"
-    "  Hähnchenbrust raw 110, 23, 0, 1.5; cooked 165, 31, 0, 3.6.\n"
-    "  Reis (weiß) raw 350, 7, 77, 0.6; cooked 130, 2.7, 28, 0.3.\n"
-    "  Nudeln raw 355, 12.5, 72, 1.5; cooked 150, 5.5, 30, 1.\n"
-    "  Kartoffeln raw 70, 2, 15, 0.1; cooked 77, 2, 17, 0.1.\n"
     "- A group with one weight, e.g. '300g Gemüse (Tomate, Zucchini)', is ONE item with the average values of the "
     "mix: amount 300, unit 'g', grams_per_unit 1.\n"
     "- Spoons: unit 'tbsp' (EL) with grams_per_unit 12 for oil or butter and 15 for other foods; unit 'tsp' (TL) "
@@ -132,6 +136,8 @@ MEAL_PROMPT = (
     "- Do not add ingredients the user did not mention.\n"
     "The user may write German. Answer names and note in the user's language."
 )
+if REFERENCE_VALUES:   # the table goes right after the raw/cooked rule, where the model reads it with the state
+    MEAL_PROMPT = MEAL_PROMPT.replace("then use the per 100 g values of that state.\n", "then use the per 100 g values of that state.\n" + _REFERENCE_VALUES_TEXT, 1)
 
 
 def totals(b: MealBreakdown) -> MealEstimate:
@@ -183,7 +189,8 @@ def estimate_meal(text: str) -> MealEstimate | None:
         return _meal_cache[key]
     try:
         breakdown = _ask_breakdown(text)
-        log.info("meal breakdown for %r: %s", text, [(i.name, i.amount, i.unit, i.grams_per_unit, i.state, i.kcal_100g, i.protein_100g, i.carbs_100g, i.fat_100g) for i in breakdown.items])
+        log.info("meal breakdown for %r (model %s, reference values %s): %s", text, MODEL,
+                 "on" if REFERENCE_VALUES else "off", [(i.name, i.amount, i.unit, i.grams_per_unit, i.state, i.kcal_100g, i.protein_100g, i.carbs_100g, i.fat_100g) for i in breakdown.items])
         est = totals(_with_stated_weight(text, breakdown))
     except Exception as e:
         log.warning("meal estimate failed: %s", e)
