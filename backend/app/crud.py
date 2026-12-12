@@ -288,6 +288,12 @@ def body_composition(session: Session, start: date, end: date) -> list[GarminDai
 
 
 # --------------------------------------------------------------------------- workouts
+def garmin_days(session: Session, start: date, end: date) -> list[GarminDaily]:
+    """Cached Garmin rows in [start, end], oldest first (recovery data for the coach)."""
+    return list(session.exec(select(GarminDaily).where(GarminDaily.day >= start, GarminDaily.day <= end)
+                             .order_by(GarminDaily.day)))
+
+
 def latest_weight(session: Session) -> float | None:
     return session.exec(
         select(GarminDaily.weight_kg).where(col(GarminDaily.weight_kg).is_not(None)).order_by(col(GarminDaily.day).desc())

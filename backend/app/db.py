@@ -61,6 +61,13 @@ ADDED_COLUMNS = [
     ("garmin_daily", "body_fat_pct", "FLOAT"),
     ("garmin_daily", "muscle_mass_kg", "FLOAT"),
     ("garmin_daily", "body_water_pct", "FLOAT"),
+    ("garmin_daily", "resting_hr", "INTEGER"),
+    ("garmin_daily", "sleep_s", "INTEGER"),
+    ("garmin_daily", "sleep_deep_s", "INTEGER"),
+    ("garmin_daily", "sleep_rem_s", "INTEGER"),
+    ("garmin_daily", "hrv_ms", "INTEGER"),
+    ("garmin_daily", "hrv_status", "VARCHAR"),
+    ("garmin_daily", "recovery_ok", "BOOLEAN NOT NULL DEFAULT 0"),
     ("body_measurement", "thigh_cm", "FLOAT"),
     ("workout_exercise", "exercise_id", "INTEGER REFERENCES exercise(id)"),
 ]

@@ -82,7 +82,7 @@ def _fetcher(calls, values=None):
     def fetch(start, end):
         calls.append((start, end))
         d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
-        base = values or {"steps": 1000, "kcal_total": 2500, "weight_kg": 80.0, "activities": []}
+        base = values or {"steps": 1000, "kcal_total": 2500, "weight_kg": 80.0, "activities": [], "recovery_ok": True}
         return True, {(d0 + timedelta(days=i)).isoformat(): dict(base) for i in range((d1 - d0).days + 1)}
     return fetch
 
@@ -283,3 +283,18 @@ def test_old_db_gets_target_weight_column(tmp_path):
     with Session(old) as s:
         g = crud.get_goals(s)
         assert g.kcal_target == 2200 and g.target_weight_kg is None
+
+
+def test_garmin_rows_without_recovery_data_are_fetched_once_for_it(session):
+    today = date.today()
+    d = today - timedelta(days=10)
+    session.add(GarminDaily(day=d, kcal_total=2500, activities=[],  # final, activities cached, no sleep / HRV yet
+                            fetched_at=datetime.now(timezone.utc) - timedelta(days=5)))
+    session.commit()
+    calls = []
+    rows = load_days(session, _fetcher(calls), days=11, today=today)
+    assert calls[0][0] == d.isoformat() and rows[0].recovery_ok
+    _age(session, rows, today, minutes=20)
+    calls.clear()
+    load_days(session, _fetcher(calls), days=11, today=today)
+    assert calls == [((today - timedelta(days=1)).isoformat(), today.isoformat())]
