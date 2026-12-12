@@ -183,7 +183,7 @@ def estimate_meal(text: str) -> MealEstimate | None:
         return _meal_cache[key]
     try:
         breakdown = _ask_breakdown(text)
-        log.info("meal breakdown for %r: %s", text, [(i.name, i.amount, i.unit, i.grams_per_unit) for i in breakdown.items])
+        log.info("meal breakdown for %r: %s", text, [(i.name, i.amount, i.unit, i.grams_per_unit, i.state, i.kcal_100g, i.protein_100g, i.carbs_100g, i.fat_100g) for i in breakdown.items])
         est = totals(_with_stated_weight(text, breakdown))
     except Exception as e:
         log.warning("meal estimate failed: %s", e)
