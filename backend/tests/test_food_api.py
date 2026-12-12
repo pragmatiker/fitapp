@@ -78,7 +78,7 @@ def test_open_food_facts_parsing(monkeypatch):
 def test_meal_estimate_sums_items_in_code_and_is_repeatable(client, monkeypatch):
     calls = []
     item = lambda n, g, k, p, c, f, unit="g", each=1: nutrition.MealItem(
-        name=n, amount=g, unit=unit, grams_per_unit=each, kcal_100g=k, protein_100g=p, carbs_100g=c, fat_100g=f)
+        name=n, amount=g, unit=unit, grams_per_unit=each, state="raw", kcal_100g=k, protein_100g=p, carbs_100g=c, fat_100g=f)
 
     def fake(text):
         calls.append(text)
