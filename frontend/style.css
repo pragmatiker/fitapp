@@ -189,3 +189,12 @@ button.tile.active { border-color:#22c55e; background:#14301f; }
 #ffGrams { flex:none; width:7em; }
 #foodGroups .list li.editable { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
 #eaGrams { margin:6px 0 10px; }
+
+.coach { background:#12301f; border:1px solid #1f5a37; }
+.coachtag { color:var(--acc); font-size:.75rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; display:flex; align-items:center; gap:6px; }
+.coach p { margin:8px 0 12px; line-height:1.4; }
+.coachbtns { display:flex; gap:8px; align-items:stretch; } .coachbtns button { margin:0; }
+.coachbtns button:not(.primary) { background:none; border:1px solid var(--line); border-radius:10px; color:var(--fg); padding:8px 14px; }
+.coachtiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
+.coachtiles div { background:var(--card); border-radius:10px; padding:10px; } .coachtiles b { font-size:1.2rem; }
+.coachprop { background:#12301f; border:1px solid #1f5a37; border-radius:12px; padding:12px; margin-top:12px; }

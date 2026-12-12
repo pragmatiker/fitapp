@@ -369,6 +369,40 @@ $("#garminRefresh").onclick = async e => {
   b.disabled = false;
 };
 
+// ---------- coach: a card on Heute (today only) and a sheet with the numbers and the proposal ----------
+let coachData = null;
+async function loadCoach() {
+  const card = $("#coachCard");
+  card.hidden = true;
+  if (day !== iso(new Date())) return;
+  try { coachData = await api("/coach"); } catch { return; }
+  const st = coachData.facts.status;
+  if (st === "not_enough_data" || st === "no_target" || localStorage.coachLater === iso(new Date())) return;
+  $("#coachText").textContent = coachData.text.headline;
+  card.hidden = false;
+}
+$("#coachLater").onclick = () => { localStorage.coachLater = iso(new Date()); $("#coachCard").hidden = true; };
+$("#coachOpen").onclick = () => openCoach();
+function openCoach() {
+  const { facts: f, text: t } = coachData, p = f.proposal;
+  const tile = (v, label) => v == null ? "" : `<div><b>${v}</b><small>${label}</small></div>`;
+  const declined = p && localStorage.coachDeclined === String(p.kcal_target);
+  openSheet(`<h2>Coach</h2>
+    <div class="coachtiles">${tile(f.real_burn_kcal == null ? null : fmt(f.real_burn_kcal), "Verbrauch geschätzt (kcal)")}
+      ${tile(f.avg_garmin_kcal == null ? null : fmt(f.avg_garmin_kcal), "Garmin sagt (kcal)")}
+      ${tile(f.trend_kg_per_week == null ? null : (Math.abs(f.trend_kg_per_week) < 0.05 ? "±0" : (f.trend_kg_per_week > 0 ? "+" : "") + kg1(f.trend_kg_per_week)) + " kg", "Gewicht pro Woche")}
+      ${tile(f.avg_balance_kcal == null ? null : fmt(f.avg_balance_kcal), "Bilanz pro Tag (kcal)")}</div>
+    <p>${esc(t.details)}</p>
+    ${p && !declined ? `<div class="coachprop"><p><b>Vorschlag:</b> Tagesziel von ${fmt(p.current_kcal_target)} auf ${fmt(p.kcal_target)} kcal. ${esc(t.suggestion)}</p>
+      <div class="coachbtns"><button id="coachApply" class="primary">Ziel übernehmen</button><button id="coachNo">Ablehnen</button></div></div>` : ""}
+    <p class="muted">${coachData.ai ? "Formuliert von der KI aus berechneten Zahlen." : "Die KI ist gerade nicht erreichbar, der Text kommt aus Vorlagen."} Berechnet aus den letzten ${f.days_window} Tagen.</p>`);
+  $("#coachApply")?.addEventListener("click", async () => {
+    try { await post("/coach/apply", { kcal_target: p.kcal_target }); } catch (e) { toast("Fehler: " + e.message); return; }
+    closeSheet(); toast(`Tagesziel: ${fmt(p.kcal_target)} kcal`); refresh();
+  });
+  $("#coachNo")?.addEventListener("click", () => { localStorage.coachDeclined = String(p.kcal_target); closeSheet(); });
+}
+
 async function refresh(askGarmin = false) {
   const today = iso(new Date());
   $("#dayLabel").textContent = day === today ? "Heute" : new Date(day).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "short" });
@@ -384,6 +418,7 @@ async function refresh(askGarmin = false) {
   const bal = $("#kcalBal"); bal.textContent = s.balance == null ? "–" : (s.balance > 0 ? "+" : "") + fmt(s.balance);
   bal.className = "big " + (s.balance == null ? "" : s.balance > 0 ? "pos" : "neg");
   drawRings(s.intake, s.goals);
+  loadCoach();
   $("#steps").textContent = fmt(s.steps); $("#weight").textContent = s.weight_kg ? s.weight_kg.toFixed(1) : "–";
   currentWeight = s.weight_kg || null;
   $("#garminActive").textContent = fmt(s.burned.garmin_active);
