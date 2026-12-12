@@ -1090,6 +1090,8 @@ async function openMeasure() {
   const step = n => { const d = new Date($("#measDay").value + "T12:00"); d.setDate(d.getDate() + n); go(iso(d)); };
   $("#measPrev").onclick = () => step(-1); $("#measNext").onclick = () => step(1);
   $("#measDay").onchange = () => go($("#measDay").value || today);
+  // Desktop Chromium opens the calendar only from its small icon; a tap anywhere on the date should open it, as on phones.
+  $("#measDay").onclick = () => { try { $("#measDay").showPicker(); } catch { /* already open or not supported */ } };
   go(today);
   $("#measSave").onclick = async () => {
     const body = { day: $("#measDay").value || today };
