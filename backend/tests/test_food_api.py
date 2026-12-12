@@ -174,3 +174,15 @@ def test_goals_settings(client):
     assert client.get("/api/summary?date=2026-12-06").json()["goals"]["target_weight_kg"] == 78.5
     assert client.put("/api/settings", json={**base, "target_weight_kg": 5}).status_code == 422
     assert client.put("/api/settings", json={**base, "target_weight_kg": None}).json()["target_weight_kg"] is None
+
+
+def test_reference_values_can_be_left_out_of_the_prompt(monkeypatch):
+    import importlib
+    try:
+        monkeypatch.setenv("FITAPP_REFERENCE_VALUES", "0")
+        assert "Reference values" not in importlib.reload(nutrition).MEAL_PROMPT
+        monkeypatch.setenv("FITAPP_REFERENCE_VALUES", "1")
+        assert "Hähnchenbrust raw 110" in importlib.reload(nutrition).MEAL_PROMPT
+    finally:
+        monkeypatch.delenv("FITAPP_REFERENCE_VALUES", raising=False)
+        importlib.reload(nutrition)

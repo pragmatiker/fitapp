@@ -27,7 +27,7 @@ There is no linter, formatter or type-checker config, and the frontend has no bu
 
 The Garmin client imports as `garmin_personal_api` but its PyPI name is `garmin-connect-personal-api-python` (Python 3.12+, source: https://github.com/garmin/connect-personal-api-python); it is in `requirements.txt`. The app and the tests also run without it: `garmin.py` catches the ImportError and Garmin data is simply absent.
 
-Environment variables: `FITAPP_DB` (SQLite path, or `:memory:`; default `backend/data/fitapp.db`), `FITAPP_AI_MODEL` (default `gpt-4o-mini`), `FITAPP_COACH_MODEL` (default `gpt-4o`, used only by the coach), `FITAPP_FRONTEND` (frontend directory override), `LOG_LEVEL`.
+Environment variables: `FITAPP_DB` (SQLite path, or `:memory:`; default `backend/data/fitapp.db`), `FITAPP_AI_MODEL` (default `gpt-4o-mini`), `FITAPP_COACH_MODEL` (default `gpt-4o`, used only by the coach), `FITAPP_REFERENCE_VALUES` (default on; `0` leaves the reference table out of the meal prompt to see what the model knows by itself, the `meal breakdown` log line says model and setting), `FITAPP_FRONTEND` (frontend directory override), `LOG_LEVEL`.
 
 ## Backend architecture
 
