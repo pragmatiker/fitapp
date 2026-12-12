@@ -89,7 +89,7 @@ and prints the log if the app does not come up. The restart needs sudo without a
 
 | Feature | How |
 |---|---|
-| Garmin steps, calories, weight, activities | Range endpoints, cached in SQLite: three Garmin requests at most every 15 minutes for today and yesterday, none for older days. "Aktualisieren" on the Heute tab asks Garmin right away |
+| Garmin steps, calories, weight, activities, sleep, resting HR, HRV | Range endpoints, cached in SQLite: five Garmin requests at most every 15 minutes for today and yesterday, none for older days. "Aktualisieren" on the Heute tab asks Garmin right away |
 | Calorie balance | Eaten vs. Garmin total |
 | Barcode scanning | Native BarcodeDetector (Android Chrome) or ZXing (iPhone) |
 | Barcode lookup | Your own DB first, then Open Food Facts (saved for next time) |

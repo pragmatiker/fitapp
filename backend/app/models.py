@@ -401,6 +401,14 @@ class GarminDaily(SQLModel, table=True):
     body_fat_pct: float | None = None
     muscle_mass_kg: float | None = None
     body_water_pct: float | None = None
+    # Recovery: resting HR from the daily summary, sleep (seconds, night ending on this day) and overnight HRV.
+    resting_hr: int | None = None
+    sleep_s: int | None = None
+    sleep_deep_s: int | None = None
+    sleep_rem_s: int | None = None
+    hrv_ms: int | None = None
+    hrv_status: str | None = None
+    recovery_ok: bool = False   # sleep / HRV were asked for when this row was fetched (None values then mean no data)
     activities: list | None = Field(default=None, sa_column=Column(JSON))  # parsed Garmin activities of the day
     fetched_at: datetime = Field(default_factory=utcnow)
 

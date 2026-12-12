@@ -95,19 +95,27 @@ def test_check_reports_structure_without_values(fake):
 # --- daily values for a range ------------------------------------------------
 def _daily(day, steps, total):
     return {"calendarDate": day, "movement": {"steps": {"value": steps, "distanceInMeters": 800}},
-            "calories": {"burnedTotal": total, "burnedActive": 500, "burnedResting": total - 500}}
+            "calories": {"burnedTotal": total, "burnedActive": 500, "burnedResting": total - 500},
+            "heartRate": {"restingValue": 51}}
 
 
-def test_fetch_days_uses_three_requests_for_a_range(fake):
+def test_fetch_days_uses_five_requests_for_a_range(fake):
     weight_path = f"{garmin.WEIGHT_RANGE_PATH}/2026-12-04/2026-12-06"
     api = fake({
         garmin.DAILY_PATH: {"data": [_daily("2026-12-04", 9000, 2600), _daily("2026-12-06", 4000, 2100)]},
         weight_path: {"previousDateWeight": {"calendarDate": "2026-12-01", "weight": 81000},
                       "dailyWeightSummaries": [{"summaryDate": "2026-12-05", "latestWeight": {"weight": 80500}}]},
         garmin.ACTIVITIES_PATH: [ACTIVITY],
+        garmin.SLEEP_PATH: [{"calendarDate": "2026-12-05", "sleepTimeSeconds": 25200, "deepSleepSeconds": 5400}],
+        f"{garmin.HRV_RANGE_PATH}/2026-12-04/2026-12-06": {"hrvSummaries": [
+            {"calendarDate": "2026-12-05", "lastNightAvg": 62, "status": "BALANCED"}]},
     })
     ok, days = garmin.fetch_days("2026-12-04", "2026-12-06")
-    assert ok and len(api.calls) == 3
+    assert ok and len(api.calls) == 5
+    assert days["2026-12-05"]["sleep_s"] == 25200 and days["2026-12-05"]["sleep_deep_s"] == 5400
+    assert days["2026-12-05"]["hrv_ms"] == 62 and days["2026-12-05"]["hrv_status"] == "BALANCED"
+    assert days["2026-12-05"]["recovery_ok"] and days["2026-12-04"]["sleep_s"] is None
+    assert days["2026-12-04"]["resting_hr"] == 51
     assert api.calls[0] == (garmin.DAILY_PATH, {"startDate": "2026-12-04", "endDate": "2026-12-06"})
     assert days["2026-12-04"]["steps"] == 9000 and days["2026-12-04"]["kcal_total"] == 2600
     assert days["2026-12-05"]["kcal_total"] is None  # Garmin had no entry for this day
@@ -130,6 +138,9 @@ def test_fetch_days_failed_parts_leave_keys_out(fake):
           garmin.ACTIVITIES_PATH: RuntimeError("boom")})
     ok, days = garmin.fetch_days("2026-12-06", "2026-12-06")
     assert ok and "weight_kg" not in days["2026-12-06"] and "activities" not in days["2026-12-06"]
+    # sleep and HRV requests failed too (not in the fake): nothing is claimed about them
+    assert "sleep_s" not in days["2026-12-06"] and "hrv_ms" not in days["2026-12-06"]
+    assert not days["2026-12-06"].get("recovery_ok")
 
 
 def test_fetch_days_summary_failure(fake):

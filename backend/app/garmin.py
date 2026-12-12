@@ -112,7 +112,37 @@ def parse_daily(resp: Any) -> dict[str, dict]:
             "kcal_total": cal.get("burnedTotal"),
             "kcal_active": cal.get("burnedActive"),
             "kcal_bmr": cal.get("burnedResting"),
+            "resting_hr": _int_or_none((day.get("heartRate") or {}).get("restingValue")
+                                       if isinstance(day.get("heartRate"), dict) else None),
         }
+    return out
+
+
+def _int_or_none(v: Any) -> int | None:
+    return round(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 else None
+
+
+def parse_sleep(resp: Any) -> dict[str, dict]:
+    """Sleep per calendar date from a dailySleepSummariesByDate answer (a list of DailySleepDTO)."""
+    out = {}
+    for x in _items(resp) or []:
+        d, secs = str(x.get("calendarDate") or "")[:10], x.get("sleepTimeSeconds")
+        if d and isinstance(secs, (int, float)) and secs > 0:
+            out[d] = {"sleep_s": round(secs), "sleep_deep_s": _int_or_none(x.get("deepSleepSeconds")),
+                      "sleep_rem_s": _int_or_none(x.get("remSleepSeconds"))}
+    return out
+
+
+def parse_hrv(resp: Any) -> dict[str, dict]:
+    """Overnight HRV per calendar date from an HrvDailySummaryDTO ({hrvSummaries: [...]})."""
+    items = resp.get("hrvSummaries") if isinstance(resp, dict) else None
+    out = {}
+    for x in items if isinstance(items, list) else []:
+        d = str((x or {}).get("calendarDate") or "")[:10]
+        v = _int_or_none(x.get("lastNightAvg"))
+        if d and v:
+            status = x.get("status")
+            out[d] = {"hrv_ms": v, "hrv_status": status if isinstance(status, str) else None}
     return out
 
 
@@ -164,8 +194,13 @@ def parse_composition(resp: Any) -> dict[str, dict]:
     return out
 
 
+SLEEP_PATH = "/sleep-service/sleep/dailySleepSummariesByDate"   # per Garmin's OpenAPI doc, not yet seen live
+HRV_RANGE_PATH = "/hrv-service/hrv/daily"
+RECOVERY_DAYS = 31   # the sleep endpoint takes at most 31 days
+
+
 def fetch_days(start: str, end: str) -> tuple[bool, dict[str, dict]]:
-    """Garmin values for every day from start to end (inclusive), in three requests in total.
+    """Garmin values for every day from start to end (inclusive), in five requests in total (the last two, sleep and HRV, cover at most 31 days).
 
     One request each for the daily summaries, the weights and the activities of the whole
     range. Returns (ok, {day: values}); ok is False when the daily summary request failed.
@@ -181,7 +216,7 @@ def fetch_days(start: str, end: str) -> tuple[bool, dict[str, dict]]:
         return False, {}
     d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
     days = [date.fromordinal(o).isoformat() for o in range(d0.toordinal(), d1.toordinal() + 1)]
-    empty = {"steps": None, "kcal_total": None, "kcal_active": None, "kcal_bmr": None}
+    empty = {"steps": None, "kcal_total": None, "kcal_active": None, "kcal_bmr": None, "resting_hr": None}
     daily = parse_daily(resp)
     out = {d: dict(daily.get(d, empty)) for d in days}
 
@@ -206,6 +241,27 @@ def fetch_days(start: str, end: str) -> tuple[bool, dict[str, dict]]:
                 out[d]["activities"].append(a)
     else:
         log.info("activity list not available: %s", resp if not ok else type(resp).__name__)
+
+    # Recovery data: sleep (max 31 days per request) and overnight HRV, for the last RECOVERY_DAYS of the range.
+    rec_days = days[-RECOVERY_DAYS:]
+    ok, resp = safe_api_call(api.get, SLEEP_PATH, params={"startDate": rec_days[0], "endDate": rec_days[-1]})
+    if ok and _items(resp) is not None:
+        sleep = parse_sleep(resp)
+        for d in rec_days:   # None on days without sleep data, so a stale value does not stay
+            out[d].update(sleep.get(d) or {"sleep_s": None, "sleep_deep_s": None, "sleep_rem_s": None})
+    else:
+        log.info("sleep not available: %s", resp if not ok else type(resp).__name__)
+    sleep_ok = ok and _items(resp) is not None
+    ok, resp = safe_api_call(api.get, f"{HRV_RANGE_PATH}/{rec_days[0]}/{rec_days[-1]}")
+    if ok and isinstance(resp, dict):
+        hrv = parse_hrv(resp)
+        for d in rec_days:
+            out[d].update(hrv.get(d) or {"hrv_ms": None, "hrv_status": None})
+        if sleep_ok:
+            for d in rec_days:
+                out[d]["recovery_ok"] = True
+    else:
+        log.info("hrv not available: %s", resp if not ok else type(resp).__name__)
     return True, out
 
 
@@ -345,6 +401,12 @@ def check(start: str, end: str) -> dict:
         parsed = parse_activities(resp)
         # which of our fields came out filled for the first activity
         out["activities"]["fields_found"] = sorted(k for k, v in parsed[0].items() if v) if parsed else []
+    out["sleep"], resp = call(SLEEP_PATH, {"startDate": start, "endDate": end})
+    if out["sleep"]["ok"]:
+        out["sleep"]["days_parsed"] = len(parse_sleep(resp))
+    out["hrv"], resp = call(f"{HRV_RANGE_PATH}/{start}/{end}")
+    if out["hrv"]["ok"]:
+        out["hrv"]["days_parsed"] = len(parse_hrv(resp))
     out["profile"], _ = call(PROFILE_PATH)
     out["fitness_age"], resp = call(f"{FITNESS_AGE_PATH}/{end}")
     if out["fitness_age"]["ok"]:

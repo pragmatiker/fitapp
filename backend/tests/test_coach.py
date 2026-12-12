@@ -94,7 +94,7 @@ def test_ai_text_is_used_and_only_numbers_are_sent(client, monkeypatch):
     goals(client)
     r = client.get("/api/coach").json()
     assert r["ai"] and r["text"]["headline"] == "H"
-    assert all(isinstance(v, (int, float, str, type(None), dict)) for v in seen[0].values())
+    assert all(isinstance(v, (int, float, str, type(None), dict, list)) for v in seen[0].values())
 
 
 def test_apply_keeps_split_and_target_weight(client):
@@ -103,3 +103,50 @@ def test_apply_keeps_split_and_target_weight(client):
     r = client.post("/api/coach/apply", json={"kcal_target": 1900}).json()
     assert r["kcal_target"] == 1900 and r["protein_pct"] == 30 and r["target_weight_kg"] == 80
     assert client.post("/api/coach/apply", json={"kcal_target": 300}).status_code == 422
+
+
+def seed_recovery(sleep_h, rhr, hrv, status="BALANCED", base=(7.5, 50, 65)):
+    today = date.today()
+    with Session(engine) as s:
+        for i in range(1, 22):
+            row = s.get(GarminDaily, today - timedelta(days=i))
+            recent = i <= 7
+            row.sleep_s = round((sleep_h if recent else base[0]) * 3600)
+            row.resting_hr = rhr if recent else base[1]
+            row.hrv_ms = hrv if recent else base[2]
+            row.hrv_status = status if recent else "BALANCED"
+            s.add(row)
+        s.commit()
+
+
+def test_recovery_ok(client):
+    seed(-0.07, intake=2000)
+    seed_recovery(7.4, 50, 64)
+    goals(client, kcal=2000)
+    f = client.get("/api/coach").json()["facts"]
+    assert f["recovery"] == "ok" and f["recovery_signals"] == [] and f["sleep_h_7d"] == 7.4
+
+
+def test_low_recovery_blocks_a_lower_target(client):
+    seed(0, intake=2100)          # plateau: would normally propose eating less
+    seed_recovery(5.8, 56, 50, status="LOW")
+    goals(client)
+    f = client.get("/api/coach").json()["facts"]
+    assert f["status"] == "plateau" and f["recovery"] == "low"
+    assert set(f["recovery_signals"]) == {"sleep_short", "resting_hr_up", "hrv_low"}
+    assert f["proposal"] is None
+
+
+def test_one_signal_is_only_watch_and_keeps_the_proposal(client):
+    seed(0, intake=2100)
+    seed_recovery(6.0, 50, 65)
+    goals(client)
+    f = client.get("/api/coach").json()["facts"]
+    assert f["recovery"] == "watch" and f["proposal"] is not None
+
+
+def test_no_recovery_data_is_none(client):
+    seed(0, intake=2100)
+    goals(client)
+    f = client.get("/api/coach").json()["facts"]
+    assert f["recovery"] is None and f["sleep_h_7d"] is None and f["proposal"] is not None

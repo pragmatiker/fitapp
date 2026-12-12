@@ -391,7 +391,10 @@ function openCoach() {
     <div class="coachtiles">${tile(f.real_burn_kcal == null ? null : fmt(f.real_burn_kcal), "Verbrauch geschätzt (kcal)")}
       ${tile(f.avg_garmin_kcal == null ? null : fmt(f.avg_garmin_kcal), "Garmin sagt (kcal)")}
       ${tile(f.trend_kg_per_week == null ? null : (Math.abs(f.trend_kg_per_week) < 0.05 ? "±0" : (f.trend_kg_per_week > 0 ? "+" : "") + kg1(f.trend_kg_per_week)) + " kg", "Gewicht pro Woche")}
-      ${tile(f.avg_balance_kcal == null ? null : fmt(f.avg_balance_kcal), "Bilanz pro Tag (kcal)")}</div>
+      ${tile(f.avg_balance_kcal == null ? null : fmt(f.avg_balance_kcal), "Bilanz pro Tag (kcal)")}
+      ${tile(f.sleep_h_7d == null ? null : kg1(f.sleep_h_7d) + " h", "Schlaf, 7 Tage" + (f.sleep_h_before == null ? "" : ` (davor ${kg1(f.sleep_h_before)})`))}
+      ${tile(f.resting_hr_7d == null ? null : f.resting_hr_7d + " bpm", "Ruhepuls, 7 Tage" + (f.resting_hr_before == null ? "" : ` (davor ${f.resting_hr_before})`))}
+      ${tile(f.hrv_ms_7d == null ? null : f.hrv_ms_7d + " ms", "HRV, 7 Tage" + (f.hrv_ms_before == null ? "" : ` (davor ${f.hrv_ms_before})`))}</div>
     <p>${esc(t.details)}</p>
     ${p && !declined ? `<div class="coachprop"><p><b>Vorschlag:</b> Tagesziel von ${fmt(p.current_kcal_target)} auf ${fmt(p.kcal_target)} kcal. ${esc(t.suggestion)}</p>
       <div class="coachbtns"><button id="coachApply" class="primary">Ziel übernehmen</button><button id="coachNo">Ablehnen</button></div></div>` : ""}

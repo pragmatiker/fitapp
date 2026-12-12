@@ -32,11 +32,59 @@ MIN_KCAL = 1500           # never propose a target below this
 MAX_DEFICIT = 600
 MIN_CHANGE = 100          # smaller changes to the target are not worth proposing
 GAIN_SURPLUS = 250
+RECENT_DAYS = 7           # recovery: this many last days against the days before them in the window
+MIN_RECENT, MIN_BASE = 4, 5   # days with a value needed on each side before a recovery number is used
+LOW_SLEEP_H = 6.5
+RHR_RISE_BPM = 4          # resting heart rate this much above the baseline counts as a signal
+HRV_DROP = 0.9            # HRV below this share of the baseline counts as a signal
 TARGET_MIN, TARGET_MAX = 1200, 6000   # accepted by POST /coach/apply
 
 
 def _round50(x: float) -> int:
     return int(round(x / 50) * 50)
+
+
+def _mean(xs: list[float]) -> float | None:
+    return sum(xs) / len(xs) if xs else None
+
+
+def recovery(session: Session, today: date) -> dict:
+    """Sleep, resting heart rate and HRV of the last 7 days against the 14 days before. Numbers and signals only.
+
+    recovery is "low" with two or more signals, "watch" with one, "ok" with none, None without enough data.
+    """
+    rows = crud.garmin_days(session, today - timedelta(days=WINDOW_DAYS), today)
+    cut = today - timedelta(days=RECENT_DAYS)
+
+    def split(get):
+        recent = [get(r) for r in rows if r.day > cut and get(r)]
+        base = [get(r) for r in rows if r.day <= cut and get(r)]
+        return (_mean(recent) if len(recent) >= MIN_RECENT else None,
+                _mean(base) if len(base) >= MIN_BASE else None)
+
+    sleep, sleep_base = split(lambda r: r.sleep_s)
+    rhr, rhr_base = split(lambda r: r.resting_hr)
+    hrv, hrv_base = split(lambda r: r.hrv_ms)
+    status = next((r.hrv_status for r in reversed(rows) if r.hrv_status and r.hrv_status not in ("NONE", "INVALID")), None)
+    signals = []
+    if sleep is not None and sleep / 3600 < LOW_SLEEP_H:
+        signals.append("sleep_short")
+    if rhr is not None and rhr_base is not None and rhr - rhr_base >= RHR_RISE_BPM:
+        signals.append("resting_hr_up")
+    if status in ("POOR", "LOW") or (hrv is not None and hrv_base is not None and hrv < hrv_base * HRV_DROP):
+        signals.append("hrv_low")
+    measured = any(x is not None for x in (sleep, rhr, hrv)) or status is not None
+    return {
+        "recovery": None if not measured else "low" if len(signals) >= 2 else "watch" if signals else "ok",
+        "recovery_signals": signals,
+        "sleep_h_7d": None if sleep is None else round(sleep / 3600, 1),
+        "sleep_h_before": None if sleep_base is None else round(sleep_base / 3600, 1),
+        "resting_hr_7d": None if rhr is None else round(rhr),
+        "resting_hr_before": None if rhr_base is None else round(rhr_base),
+        "hrv_ms_7d": None if hrv is None else round(hrv),
+        "hrv_ms_before": None if hrv_base is None else round(hrv_base),
+        "hrv_status": status,
+    }
 
 
 def analyze(session: Session, today: date) -> dict:
@@ -96,6 +144,10 @@ def analyze(session: Session, today: date) -> dict:
             proposal = {"kcal_target": kcal, "current_kcal_target": round(current_kcal),
                         "assumed_burn_kcal": round(base)}
 
+    rec = recovery(session, today)
+    if proposal and rec["recovery"] == "low" and proposal["kcal_target"] < proposal["current_kcal_target"]:
+        proposal = None   # not a time to eat less: the model is told to suggest rest instead
+
     ms = crud.measurement_summary(session, today)["sites"]
     comp = crud.body_composition(session, today - timedelta(days=WINDOW_DAYS), today)
     muscle = [c.muscle_mass_kg for c in comp if c.muscle_mass_kg]
@@ -119,6 +171,7 @@ def analyze(session: Session, today: date) -> dict:
         "muscle_change_kg": round(muscle[-1] - muscle[0], 1) if len(muscle) >= 2 else None,
         "kcal_target": None if current_kcal is None else round(current_kcal),
         "proposal": proposal,
+        **rec,
     }
 
 
@@ -138,6 +191,11 @@ PROMPT = (
     "on_track = nothing to change. not_enough_data / no_target: say what is missing. "
     "If proposal is given, suggestion explains exactly that kcal_target (do not name another value). "
     "A waist that shrinks or muscle mass that rises can explain a flat scale; mention it when given. "
+    "Recovery: recovery low = two or more signals (sleep_short = under 6.5 h per night, resting_hr_up = resting "
+    "heart rate raised against the weeks before, hrv_low = HRV status poor/low or clearly below baseline), watch = "
+    "one signal. When low, there is no proposal to eat less: say that recovery comes first, name the signals that "
+    "are given, and suggest sleep, a lighter training week or a break from the deficit, without diagnosing. "
+    "When watch, mention it briefly. When ok or missing, do not bring it up. "
     "Do not recommend supplements or extreme measures."
 )
 
@@ -190,8 +248,12 @@ def fallback_text(f: dict) -> CoachText:
             "plateau": f"Gewicht seit {f['days_window'] // 7} Wochen flat, Bilanz im Schnitt {_de(f['avg_balance_kcal'])} kcal.",
             "too_fast": f"Du verlierst mit {_de(abs(t), 2)} kg pro Woche sehr schnell.",
             "wrong_direction": f"Das Gewicht geht mit {_de(t, 2)} kg pro Woche vom Ziel weg."}[s]
+    rec = ""
+    if f.get("recovery") == "low":
+        rec = " Deine Erholung ist schwach (Schlaf, Ruhepuls oder HRV): erst ausruhen, nicht weiter kürzen."
     det = f"Echter Verbrauch geschätzt: {_de(f['real_burn_kcal'])} kcal, Garmin sagt {_de(f['avg_garmin_kcal'])} kcal." \
         if f["real_burn_kcal"] else ""
+    det += rec
     p = f["proposal"]
     return CoachText(headline=head, details=det,
                      suggestion="Das ist der geschätzte echte Verbrauch minus ein Defizit, das Muskeln schont." if p else "")

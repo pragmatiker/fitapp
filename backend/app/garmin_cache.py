@@ -8,7 +8,7 @@ Garmin is only asked when it can know something new, and then for a whole range 
 - Days that are not final (normally today and yesterday) are fetched again at most every
   REFRESH_AFTER_S seconds, however often the app asks. A failed request also waits that long.
 - All days that are due are fetched together with one `fetch_days(start, end)` call, which
-  costs three Garmin requests (daily summaries, weights, activities) whatever the range.
+  costs five Garmin requests (daily summaries, weights, activities, sleep, HRV) whatever the range.
 
 Usage (garmin.py provides the fetcher):
 
@@ -33,9 +33,11 @@ from sqlmodel import Session, select
 from .models import GarminDaily, utcnow
 
 FINAL_AFTER_DAYS = 2
+RECOVERY_DAYS = 31        # sleep and HRV are fetched for this many days back (Garmin's limit per request)
 REFRESH_AFTER_S = 15 * 60
 FIELDS = ("steps", "kcal_total", "kcal_active", "kcal_bmr", "weight_kg", "body_fat_pct", "muscle_mass_kg",
-          "body_water_pct", "activities")
+          "body_water_pct", "activities", "resting_hr", "sleep_s", "sleep_deep_s", "sleep_rem_s", "hrv_ms", "hrv_status",
+          "recovery_ok")
 
 FetchDays = Callable[[str, str], tuple[bool, dict[str, dict]]]
 
@@ -54,8 +56,10 @@ def is_final(row: GarminDaily) -> bool:
 
 
 def needs_update(row: GarminDaily) -> bool:
-    """Not final yet, or stored before activities were cached (activities is None, not [])."""
-    return not is_final(row) or row.activities is None
+    """Not final yet, stored before activities were cached (activities is None, not []), or in the recovery
+    window (sleep / HRV) without recovery data ever having been asked for."""
+    recent = (date.today() - row.day).days < RECOVERY_DAYS
+    return not is_final(row) or row.activities is None or (recent and not row.recovery_ok)
 
 
 def is_due(row: GarminDaily | None, now: datetime) -> bool:
