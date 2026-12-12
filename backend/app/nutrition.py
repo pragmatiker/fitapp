@@ -40,7 +40,14 @@ class MealItem(BaseModel):
         description="What the amount counts. 'g' or 'ml' only if the user wrote a weight or volume; a counted food "
                     "(Brötchen, Ei, Scheibe, Apfel, Glas, Dose) is 'piece'; no amount at all is 'portion'")
     grams_per_unit: float = Field(description="Realistic weight in grams of ONE such unit; 1 for 'g'")
-    kcal_100g: float = Field(description="Typical food-table value per 100 g, for the state the weight refers to")
+    # Decided before the numbers, so the values that follow can be matched to it: the model wrote "ist roh" in the
+    # note and still used the cooked values for "200g Hähnchenbrust roh".
+    state: Literal["raw", "cooked", "as_is"] = Field(
+        description="State of the food the weight refers to. 'raw' if the user wrote roh/raw or gave no state for "
+                    "meat, fish, rice, pasta, vegetables; 'cooked' only if the user wrote gekocht/gebraten/cooked/"
+                    "gegart; 'as_is' for foods that are eaten as they are (bread, honey, oil, dairy, fruit)")
+    kcal_100g: float = Field(description="Typical food-table value per 100 g for exactly this state "
+                                         "(see the reference values in the instructions)")
     protein_100g: float
     carbs_100g: float
     fat_100g: float
@@ -110,7 +117,13 @@ MEAL_PROMPT = (
     "unit 'piece', grams_per_unit 25. Use the typical weight of one piece of that food.\n"
     "- ml: grams_per_unit is the density (1 for water, milk, juice; 0.92 for oil).\n"
     "- A stated weight refers to the food as described: 'gekocht'/'cooked' means cooked weight and cooked values. "
-    "Without such a word, meat, fish, rice, pasta and vegetables are raw weight with raw values.\n"
+    "Without such a word, meat, fish, rice, pasta and vegetables are raw weight with raw values. Set 'state' first and "
+    "then use the per 100 g values of that state.\n"
+    "- Reference values per 100 g (kcal, protein, carbs, fat); use exactly these for these foods and states:\n"
+    "  Hähnchenbrust raw 110, 23, 0, 1.5; cooked 165, 31, 0, 3.6.\n"
+    "  Reis (weiß) raw 350, 7, 77, 0.6; cooked 130, 2.7, 28, 0.3.\n"
+    "  Nudeln raw 355, 12.5, 72, 1.5; cooked 150, 5.5, 30, 1.\n"
+    "  Kartoffeln raw 70, 2, 15, 0.1; cooked 77, 2, 17, 0.1.\n"
     "- A group with one weight, e.g. '300g Gemüse (Tomate, Zucchini)', is ONE item with the average values of the "
     "mix: amount 300, unit 'g', grams_per_unit 1.\n"
     "- Spoons: unit 'tbsp' (EL) with grams_per_unit 12 for oil or butter and 15 for other foods; unit 'tsp' (TL) "
